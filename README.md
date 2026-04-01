@@ -1,67 +1,74 @@
-# DEM 粘结损伤演化解析工具 (Bond Damage Parser)
+# DEM 粘结断裂损伤量化分析系统 (DBFD-QA)
+### DEM Bond Fracture Damage Quantitative Analysis System
 
-这是一个基于 Python 的轻量级脚本，专门用于离散元（DEM）数值模拟中记录的颗粒粘结（Bond）数据进行批量提取和损伤率（Damage Ratio）计算。
+[![Python Version](https://img.shields.io/badge/python-3.8%2B-blue.svg)](https://www.python.org/)
+[![Numpy](https://img.shields.io/badge/dependency-numpy-orange.svg)](https://numpy.org/)
+[![PyQt5](https://img.shields.io/badge/UI-PyQt5-green.svg)](https://www.qt.io/)
 
-此工具通过解析包含特定颗粒组别信息的 `.dat` 数据文件，追踪各个时间步（TimeStep）的粘结破坏情况，并自动将演化结果导出为 `.csv` 格式以供后续分析和可视化。
+---
 
-## 🌟 核心特性
-- **组别精准跟踪**：支持提取所有颗粒 (`ALL`) 或特定标识的 Group 颗粒之间的粘结损伤情况。
-- **自动时序匹配**：使用正则表达式自动识别并按时间步顺序(Timestep) 依次处理多个 `.dat` 演化文件。
-- **无需外部依赖**：纯 Python 标准库编写（仅依赖 `os`, `re`, `csv`, `sys`），无需安装繁冗的第三方科学计算库即可运行。
-- **容错处理与打印**：遇到因数据损坏或读写中断导致的异常时仅跳过该文件并输出错误，确保核心批处理流程不中断。
+## 1. 系统概述 (System Overview)
 
-## 🔧 运行环境
-- **Python 版本**：Python 3.6 及以上（推荐 Python 3.8+）
-- **依赖库**：无（仅使用自带标准库）
+**DBFD-QA** 是一套专为离散元 (Discrete Element Method, DEM) 模拟数据设计的工程化量化分析工具。本系统旨在解决大规模颗粒模拟输出文件中，粘结 (Bond) 损伤演化的时空非齐次性量化难题。通过对 ZDEM 格式 `.dat` 文件的精密解析，系统实现了从全局演化趋势追踪到局部损伤场重构的全流程覆盖。
 
-## 📖 使用指南
+## 2. 核心分析协议 (Core Protocols)
 
-本脚本主要通过直接修改代码开头的**全局配置参数**来进行作业控制。在运行本脚本前，请使用文本编辑器打开 `bond_damage_parser.py`，根据实际情况修改如下变量：
+系统提供了三种互补的分析协议，以满足不同维度的科研与工程需求：
 
-```python
-# --- 配置参数 ---
-TARGET_GROUP = 'ALL'  # 目标Group，输入 'ALL' 时将检索所有颗粒粘结，也可以输入特定的组名（例如 'group_1'）
-DATA_DIR = r'E:\0.Information\4.Temp\StructLab\岩石力学部分\N1j双轴压缩\5.60MPa\data'  # 修改为包含 .dat 文件的绝对路径
-OUTPUT_FILE = 'damage_evolution.csv'  # 导出的结文件名
-```
+- **协议 [0]：全局损伤时序量化 (Temporal Evolution Tracking)**  
+  自动扫描时间步序列，提取初始基准 (Baseline) 拓扑结构，执行差分集合运算，输出符合学术出版标准的损伤率演化曲线数据 (CSV 格式)。
+  
+- **协议 [1]：交互式局部区域表征 (Interactive Spatial Characterization)**  
+  基于 **向量化空间过滤算法**，支持用户通过交互式 GUI 在特定时间步对感兴趣区域 (ROI) 进行矩形框选，实时解算局部损伤因子的标量等效值。
 
-### 运行脚本
-配置完成后，在命令行/终端中运行以下命令：
+- **协议 [2]：时空演化动态回放 (Spatio-temporal Dynamics Replay)**  
+  集成基于 `pyqtgraph` 的高性能渲染引擎，支持对数万量级粘结断裂过程的实时视觉回放，辅助科研人员识别损伤局部化剪切带 (Shear Banding) 的萌生与演化。
+
+## 3. 技术架构 (Technical Architecture)
+
+系统遵循 **关注点分离 (Separation of Concerns)** 模式进行设计，以确保代码的数值稳定性与可维护性：
+
+- **数据解析层 (`core/parser.py`)**: 采用高效的正规表达式匹配算法，支持对 TB 级模拟序列的元数据索引，确保 ID 映照的唯一性与拓扑一致性。
+- **数学计算层 (`core/calculator.py`)**: 核心逻辑完全采用 Numpy 向量化操作。空间检索通过 AABB (Axis-Aligned Bounding Box) 算法优化，确保局部损伤解算在高维数据下仍具备实时响应效能。
+- **视觉展示层 (`visualizer/`)**: 采用解耦的视图控制器，通过受保护的 `TYPE_CHECKING` 机制确保 GUI 组件在 Headless 环境（无可视化界面环境）下的鲁棒性。
+
+## 4. 数学原理解析 (Mathematical Principles)
+
+本系统采用经典连续损伤力学在离散采样中的数值定义：
+
+$$ \omega(t, \Omega) = 1 - \frac{N_{alive}(t, \Omega)}{N_{initial}(\Omega)} $$
+
+其中：
+- $\omega(t, \Omega)$ 为分析区域 $\Omega$ 在时刻 $t$ 的标量损伤因子。
+- $N_{alive}(t, \Omega)$ 为该区域内当前存活的粘结总数。
+- $N_{initial}(\Omega)$ 为基准状态下该区域内置信的初始粘结总数。
+
+## 5. 环境配置协议 (Installation Protocols)
+
+### 依赖项要求
+系统要求 Python 3.8 或更高版本。运行以下指令以配置生产环境：
+
 ```bash
-python bond_damage_parser.py
+pip install numpy pyqtgraph PyQt5
 ```
-程序运行期间，会在终端实时打印出解析进度，包括当前的分析时间步、依然保留的粘结数以及实时破坏率。
 
-## 📂 数据文件规范
+## 6. 使用流程规范 (Usage Procedures)
 
-目标目录 (`DATA_DIR`) 下必须包含由 DEM 软件特定格式导出的 `.dat` 数据文件。程序通过正则表达式匹配两类文件：
+1. **数据准备**: 将 ZDEM 导出的 `.dat` 文件放置于统一目录下（必须包含 `*_ini.dat` 作为损伤基准文件）。
+2. **初始化系统**: 执行 `python main.py`。
+3. **输入参数**: 按照控制台提示输入目标分析目录路径及颗粒组别标签 (如 `ALL` 或具体组别名)。
+4. **功能选择**: 根据科研需求选择对应的分析功能码 (0/1/2)。
 
-1. **初始基准文件**：必须以 `_ini.dat` 结尾。
-   - 命名示例：`all_specimen_0_ini.dat`
-   - 作用：用来确定时间步 0 状态下的颗粒总数、提取属于 `TARGET_GROUP` 范围内的颗粒 ID 集合，并计算初始健康粘结数。
-2. **时序演化文件**：格式必须包含表示时间步的数字并以 `.dat` 结尾。
-   - 命名示例：`all_specimen_100.dat`, `all_specimen_200.dat`...
-   - 作用：提取计算每一个时间步下依然完好存在的粘结数量。
+---
+## 7. 模块规格说明 (Module Specifications)
 
-### 内部数据格式支持
-文件内部必须包含明显的分割标签以帮助脚本识别数据块位置：
-- `index` 行：作为颗粒数据区段（Particle Data）标记的起点。
-- `bond data` 行：作为粘结数据区段（Bond Data）标记的起点。
-- `id1` 行：通常作为表头会自动跳过。
+| 核心组件 | 职责描述 |
+| :--- | :--- |
+| `main.py` | 系统引导程序、路由分发逻辑及环境校验 |
+| `core/parser.py` | ZDEM 文件底层解析内核与 IO 驱动 |
+| `core/calculator.py` | 数值解算矩阵内核与向量化空间过滤引擎 |
+| `visualizer/selection_view.py` | 局部区域交互式矩形框选分析组件 |
+| `visualizer/playback_view.py` | 高性能时空演化时序播放与渲染器 |
 
-## 📊 输出结果说明
-
-处理结束后，程序会在 `DATA_DIR` 的同级（或内部，根据 `OUTPUT_FILE` 的路径设置）生成一个用于分析的数据表。CSV 包含以下列：
-
-| 字段名称 | 类型 | 说明 |
-|----------|------|------|
-| **TimeStep** | Integer | 离散元模拟中的迭代时间步标号 |
-| **Initial_Bonds** | Integer | 基准文件中该组别涉及的初始粘结总数 |
-| **Current_Bonds** | Integer | 当前时间步下该组别依然残存的粘结数 |
-| **Broken_Bonds** | Integer | 已发生断裂的粘结总数 (Initial - Current) |
-| **Damage_Ratio** | Float | **损伤率**，表征宏微观破坏程度，计算公式为：`Broken_Bonds / Initial_Bonds` |
-
-## 💡 注意事项
-1. 若 `TARGET_GROUP` 设置为并非 `'ALL'`，则程序只追踪只要其中至少一个连接端点属于该 Group 的所有粘结情况。
-2. `.dat` 编码格式通常假定为 `utf-8`。脚本已内置 `errors='ignore'` 机制来兼容包含特殊乱码情况或旧版保存文件的读取。
-3. 请确保数据目录和读取路径设置正确，Windows 下请注意保持路径字符串前带 `r` (例如 `r'E:\path\to\data'`) 以防止转义错误。
+---
+**DBFD-QA System @ 2026**
