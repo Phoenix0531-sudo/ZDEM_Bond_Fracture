@@ -1,50 +1,62 @@
-# ZDEM 离散元损伤演化专业分析引擎 (V14.5)
+# ZDEM 离散元损伤演化量化分析系统
+### Quantitative Analysis System for ZDEM Bond Fracture Damage
 
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9+-blue.svg)](https://www.python.org/)
 [![Numpy Vectorized](https://img.shields.io/badge/Engine-Numpy--Vectorized-orange.svg)](https://numpy.org/)
-[![UI Professional](https://img.shields.io/badge/UI-PyQtGraph--Locked-green.svg)](https://github.com/pyqtgraph/pyqtgraph)
+[![UI Professional](https://img.shields.io/badge/UI-PyQtGraph--Accelerated-green.svg)](https://github.com/pyqtgraph/pyqtgraph)
 
-## 0. 项目定位
-本项目是专为 **ZDEM (离散元法)** 研制的高性能损伤分析工具。它通过对过程切片文件 (`.dat`) 的深度解析，实现了对岩石试件受压过程中“微观粘结破坏”与“宏观变形演化”的同步追踪与可视化分析。
+## 1. 项目定位 (Overview)
+本项目是专为 **ZDEM (离散元法)** 研制的高性能损伤分析与工程可视化框架。系统旨在解决大规模离散元模拟输出文件 (`.dat`) 的高效解析与后处理问题，实现了对岩石试件受压过程中“微观粘结破裂”与“宏观变形演化”的同步追踪、定量解算与高通量可视化，为地质工程与岩石力学研究提供可靠的数据溯源工具。
 
-## 1. 核心技术特性 (2024 重构版)
+## 2. 理论基础 (Theoretical Framework)
+本系统基于连续损伤力学在离散系统中的等效映射原理。局部感兴趣区域 (Region of Interest, ROI) 的标量损伤变量 $\omega$ 定义为：
 
-### 🔬 物理级数据完整性
-*   **真实变形捕获**：不仅解析初始时刻，每一帧均实时读取颗粒的真实 $X, Y$ 坐标与半径，完美复现岩石受压后的侧向鼓胀变形。
-*   **墙体自动过滤**：解析器内置黑名单状态机，根据 `color` 组别（1, 5 等）自动剔除加载板与围压墙颗粒，确保损伤率计算仅针对试样本体。
-*   **内存安全引擎**：全面弃用 `np.empty` 预分配，改用 Python 原生 List 收集 + Numpy 延迟转换策略，彻底杜绝了科学计数法解析导致的“坐标超限”崩溃。
+$$\omega = 1 - \frac{N_{current}}{N_{base}}$$
 
-### 🎨 发文级视觉系统
-*   **9:15 比例锁定**：针对 $9000 \times 15000$ 的经典试样尺寸，窗口固定为竖长形态（650x1000），消除一切不必要的视野冗余。
-*   **纯白科研底色**：完全移除网格线干扰，开启全局抗锯齿（Antialias），提供极致清爽的论文插图质感。
-*   **极限视界防护**：通过 `setLimits` 强制拦截视野漂移，确保试样永远处于交互中心。
+其中，$N_{base}$ 为该区域在初始基准步（加载前）的有效粘结总数；$N_{current}$ 为目标时间步该空间域内依然存活的有效粘结总数。系统通过对基准拓扑与当前拓扑求差集，精准界定局部损伤劣化程度。
 
-### 🖱️ 交互式分析终端 (Mode 1)
-*   **自由拉框创建**：支持在背景板直接点击**左键拖拽**，实时“划出”分析区域 (ROI)。
-*   **📍 钉死锁定 (Pin)**：新增锁定复选框。勾选后 ROI 转化为深灰色固态，防止在精细观察时产生手部误触。
-*   **实时变绿高亮**：采用向量化掩码算法，框选颗粒瞬间染色，并实时计算该区域的粘结存活率与损伤比。
+## 3. 核心技术架构 (Core Architecture)
 
-## 2. 快速启动
+### 3.1 双图层低延迟渲染引擎 (Dual-Layer Rendering Engine)
+针对海量颗粒（数万至十万级）的局部交互式分析，系统重构了底层渲染渲染管线。提出并实现了 **Layer Splitting (图层分离)** 架构：底层承载全量颗粒的静态空间分布，前景切片动态渲染用户框选的高亮子集。该架构将 UI 事件的更新复杂度从 $O(N)$ 严格降维至 $O(n)$，彻底规避了内存抖动，保证了大尺度模型交互分析的毫秒级响应。
 
-### 安装依赖
+### 3.2 学术级数据溯源机制 (Academic Traceability)
+系统内建标准 `logging` 日志中枢，支持控制台与本地 `.log` 文件的双路同步持久化。针对空间局部损伤的提取，导出的 CSV 数据报告强制封装分析元数据（Metadata），包含但不限于：“空间物理边界系坐标 (Bounding Box)”、“时间步长”、“命中颗粒 ID 向量”。该机制确保了后续论文图表与分析结果的绝对可复现性。
+
+### 3.3 无人值守批处理接口 (Headless Batch Processing)
+为适配高性能计算集群 (HPC) 的数据处理需求，系统深度集成了标准化命令行接口 (CLI)。支持“交互式引导”与“CLI 静默执行”双向分发逻辑。研究人员可轻易将其集成于 Shell 自动化脚本中，实现大规模参数敏感性分析序列的通宵批量挂载处理。
+
+### 3.4 物理约束与参数解耦 (Configuration Decoupling)
+通过引入全局配置管理模块 (`core/config.py`)，系统实现了物理约束条件与核心算法的彻底解耦。无论是改变标准试样的空间尺度（如 $9000 \times 15000$ 标距），还是调整刚性加载板及围压边界的 `Color ID` 拦截规则，均可通过修改统一的配置参数实现全局重载，无需侵入核心业务代码。
+
+## 4. 快速部署 (Quick Start)
+
+### 4.1 环境依赖
+推荐使用 Python 3.9 及以上版本。在项目根目录下执行以下命令配置运行环境：
 ```bash
-pip install numpy pyqtgraph PyQt5
+pip install -r requirements.txt
 ```
 
-### 运行入口
+### 4.2 运行协议 (Operation Protocols)
+
+**协议 A：交互分析模式 (Interactive Mode)**
+适合桌面端局部特征探索。在终端无参数启动系统：
 ```bash
 python main.py
 ```
 
-### 功能模式说明
-1.  **[0] 全局损伤报告导出**：全量处理所有切片，生成 `damage_evolution.csv` 损伤曲线。
-2.  **[1] 局部 ROI 交互分析**：进入竖长型专业终端，自由划框分析特定区域的微观损伤。
-3.  **[2] 全时序动态回放展示**：利用滑块拖动，观看岩石试件从初始到破坏的全过程动态变形。
+**协议 B：命令行批处理模式 (CLI Mode)**
+适合服务器端大规模数据自动化处理。
+```bash
+# 模式 0 (全局损伤时序演化批处理，静默导出全时序 CSV)
+python main.py -d "/path/to/data_dir" -m 0 -g ALL
 
-## 3. 物理参考基准
-- **实验舱尺寸**：$9000 \times 15000$ (绘制于 SelectionWindow 背景)
-- **拦截规则**：Color 1/5 归属墙体 (不计入统计)
-- **数据输出**：支持导出包含颗粒 ID 列表与区域损伤率的详细 CSV。
+# 模式 1 (直达特定时间步，进行空间局部 ROI 截取分析)
+python main.py -d "/path/to/data_dir" -m 1 -s 18000
+```
 
----
-*设计初衷：为地质工程与岩石力学提供更精准、更直观、更稳健的离散元分析手段。*
+## 5. 配置指南 (Configuration Guide)
+执行分析前，请核对 `core/config.py` 中的关键物理参数以适配当前计算模型：
+- **`CHAMBER_WIDTH` / `CHAMBER_HEIGHT`**：界定可视化的有效物理空间边界。
+- **`WALL_COLORS`**：定义非样本实体（如加载墙体）的标识集合，系统解析时将自动屏蔽该集合内的颗粒节点以消除边界噪音。
+- **`COORD_OUTLIER_THRESHOLD`**：设置坐标异常漂移的截断阈值，保障底层张量构建的内存安全。
