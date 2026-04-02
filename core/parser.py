@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -18,15 +19,13 @@ import numpy as np
 if TYPE_CHECKING:
     pass
 
+from core.config import AppConfig
+
 # 区块判定常量
 _SEC_NONE = 'NONE'
 _SEC_BALL = 'BALL'
 _SEC_BOND = 'BOND'
 _SEC_SKIP = 'SKIP'
-
-# ── 墙体/加载板颗粒黑名单 (由 color 索引标识) ────────────────
-# 1 和 5 常为 ZDEM 中的墙体粒子
-_WALL_COLORS = {'1', '5'}
 
 
 @dataclass
@@ -76,8 +75,12 @@ def scan_directory(data_dir: str) -> tuple[str, list[tuple[int, str]]]:
 
 def _parse_file(file_path: str, target_group: str = 'ALL', need_particles: bool = True):
     """底层解析引擎：执行强力数据过滤与状态机。"""
-    p_ids, p_x, p_y, p_radii, p_colors = [], [], [], [], []
-    b_pairs = []
+    p_ids: list[int] = []
+    p_x: list[float] = []
+    p_y: list[float] = []
+    p_radii: list[float] = []
+    p_colors: list[str] = []
+    b_pairs: list[tuple[int, int]] = []
 
     t_group = target_group.upper()
     section = _SEC_NONE
@@ -113,8 +116,8 @@ def _parse_file(file_path: str, target_group: str = 'ALL', need_particles: bool 
                 if len(parts) < 6: continue
                 try:
                     clr = str(parts[5])
-                    # 1. 强制墙体剔除：黑名单拦截 (1/5)
-                    if clr in _WALL_COLORS:
+                    # 1. 强制墙体剔除：黑名单拦截 (AppConfig 配置)
+                    if clr in AppConfig.WALL_COLORS:
                         continue
                     
                     # 2. 目标组别过滤 (如果用户指定了 color)
@@ -125,8 +128,10 @@ def _parse_file(file_path: str, target_group: str = 'ALL', need_particles: bool 
                     rv = float(parts[4].lower())
                     pid = int(parts[1])
 
-                    # 3. 物理噪音清洗 (过滤天文座标垃圾点)
-                    if abs(xv) > 25000 or abs(yv) > 25000: continue
+                    # 3. 物理噪音清洗 (使用配置的阈值)
+                    if abs(xv) > AppConfig.COORD_OUTLIER_THRESHOLD or \
+                       abs(yv) > AppConfig.COORD_OUTLIER_THRESHOLD:
+                        continue
 
                     p_ids.append(pid); p_x.append(xv); p_y.append(yv); p_radii.append(rv); p_colors.append(clr)
                 except (ValueError, IndexError): continue
@@ -151,7 +156,7 @@ def parse_baseline(file_path: str, target_group: str = 'ALL') -> BaselineData:
     id_to_index = {pid: i for i, pid in enumerate(p_ids)}
 
     if len(p_ids) > 0:
-        print(f"[解析器] 拦截墙体成功，导入主体试样颗粒: {len(p_ids)} 个")
+        logging.info("颗粒场解析成功: 已成功拦截墙体约束，并导入 %d 组样本本体单元。", len(p_ids))
     
     return BaselineData(
         particle_ids=p_ids_arr, particle_xy=particle_xy,
@@ -175,7 +180,7 @@ def parse_timestep(file_path: str, timestep: int, target_group: str = 'ALL') -> 
 def parse_all_timesteps(data_dir: str, file_list: list[tuple[int, str]], target_group: str = 'ALL') -> list[ParsedTimestep]:
     """批量同步所有位移轨迹。"""
     results = []
-    print(f"[批量作业] 正在对 {len(file_list)} 组切片执行物理变形提取...")
+    logging.info("序列扫描启动: 正在提取 %d 组时空演化快照库...", len(file_list))
     for ts, fn in file_list:
         fpath = os.path.join(data_dir, fn)
         results.append(parse_timestep(fpath, ts, target_group))

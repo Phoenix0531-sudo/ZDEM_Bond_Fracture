@@ -15,10 +15,12 @@ import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
 
+from core.config import AppConfig
+
 # ── 全局白底配置 (必须在 UI 实例化前) ─────────────────────
 pg.setConfigOption('background', 'w')
 pg.setConfigOption('foreground', 'k')
-pg.setConfigOption('antialias', True) # 修正：这是正确的设置属性名
+pg.setConfigOption('antialias', AppConfig.SCATTER_PEN_WIDTH > 0) # 修正：基于配置开启
 
 if TYPE_CHECKING:
     from core.parser import BaselineData, ParsedTimestep
@@ -88,8 +90,8 @@ class SelectionWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.setWindowTitle(f'ZDEM 区域损伤分析器 [{timestep}]')
         
-        # 尺寸严格锁定
-        self.setFixedSize(650, 1000)
+        # 尺寸严格锁定 (使用配置)
+        self.setFixedSize(AppConfig.WINDOW_WIDTH, AppConfig.WINDOW_HEIGHT)
 
         self._p_ids = current.particle_ids
         self._p_xy  = current.particle_xy
@@ -102,7 +104,7 @@ class SelectionWindow(QtWidgets.QMainWindow):
         self._selection_cache = None
 
         self._default_brush = pg.mkBrush(200, 200, 200, 255)
-        self._highlight_brush = pg.mkBrush(39, 174, 96, 255)
+        self._highlight_brush = pg.mkBrush(*AppConfig.HIGHLIGHT_COLOR)
 
         self._init_ui()
 
@@ -119,18 +121,24 @@ class SelectionWindow(QtWidgets.QMainWindow):
         self._pw.showGrid(x=False, y=False) # 发文级纯白
         self._pw.setMouseEnabled(x=True, y=True)
         
-        # 物理空间限位
-        self._pw.setLimits(xMin=-500, xMax=9500, yMin=-500, yMax=15500)
+        # 物理空间限位 (动态计算)
+        p = AppConfig.LIMIT_PADDING
+        self._pw.setLimits(
+            xMin=-p, xMax=AppConfig.CHAMBER_WIDTH + p, 
+            yMin=-p, yMax=AppConfig.CHAMBER_HEIGHT + p
+        )
         lay.addWidget(self._pw)
 
-        # 绘制 0-9000-15000 边界框
-        self._pw.plot([0, 9000, 9000, 0, 0], [0, 0, 15000, 15000, 0], 
+        # 绘制实验舱物理边界
+        w, h = AppConfig.CHAMBER_WIDTH, AppConfig.CHAMBER_HEIGHT
+        self._pw.plot([0, w, w, 0, 0], [0, 0, h, h, 0], 
                       pen=pg.mkPen('k', width=1.8))
 
         # 颗粒渲染层
         self._scatter = pg.ScatterPlotItem(
             x=self._p_xy[:, 0], y=self._p_xy[:, 1], size=self._p_rad * 2,
-            pxMode=False, brush=self._default_brush, pen=pg.mkPen('k', width=0.5)
+            pxMode=False, brush=self._default_brush, 
+            pen=pg.mkPen('k', width=AppConfig.SCATTER_PEN_WIDTH)
         )
         self._pw.addItem(self._scatter)
 
@@ -175,7 +183,7 @@ class SelectionWindow(QtWidgets.QMainWindow):
     def _create_or_reset_roi(self, pos: list[float], size: list[float]) -> None:
         if self._roi:
             self._pw.removeItem(self._roi)
-        self._roi = pg.RectROI(pos, size, pen=pg.mkPen('#E67E22', width=3))
+        self._roi = pg.RectROI(pos, size, pen=pg.mkPen(AppConfig.ACTIVE_PEN_COLOR, width=AppConfig.ROI_PEN_WIDTH))
         self._roi.addScaleHandle([1, 1], [0, 0])
         self._roi.addScaleHandle([0, 0], [1, 1])
         self._roi.sigRegionChangeFinished.connect(self._on_roi_update)
@@ -195,7 +203,9 @@ class SelectionWindow(QtWidgets.QMainWindow):
             # ROI 类没有 setResizable 方法，直接赋值属性
             self._roi.resizable = not locked
             self._roi.translatable = not locked
-            self._roi.setPen(pg.mkPen('#7F8C8D', width=4) if locked else pg.mkPen('#E67E22', width=3))
+            # 颜色反馈使用配置
+            c = AppConfig.LOCKED_PEN_COLOR if locked else AppConfig.ACTIVE_PEN_COLOR
+            self._roi.setPen(pg.mkPen(c, width=AppConfig.ROI_PEN_WIDTH + 1 if locked else AppConfig.ROI_PEN_WIDTH))
 
     def _on_roi_update(self) -> None:
         if not self._roi: return

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Optional, Any
 import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
+from core.config import AppConfig
 
 # 全局基础配置
 pg.setConfigOption('background', 'w')
@@ -38,8 +39,8 @@ class PlaybackWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.setWindowTitle('动态变形回放 (Playback)')
         
-        # ── 重点：固定为 9:15 比例的竖长窗口 ───────────────────
-        self.setFixedSize(650, 1000)
+        # 尺寸严格锁定 (使用配置)
+        self.setFixedSize(AppConfig.WINDOW_WIDTH, AppConfig.WINDOW_HEIGHT)
 
         # 数据缓存
         self._baseline = baseline
@@ -64,19 +65,24 @@ class PlaybackWindow(QtWidgets.QMainWindow):
         self._pw.setAspectLocked(True)
         self._pw.showGrid(x=False, y=False) # 纯净白底
         self._pw.setMouseEnabled(x=True, y=True)
-        # 固定限位
-        self._pw.setLimits(xMin=-500, xMax=9500, yMin=-500, yMax=15500)
+        # 物理空间限位 (动态计算)
+        p = AppConfig.LIMIT_PADDING
+        self._pw.setLimits(
+            xMin=-p, xMax=AppConfig.CHAMBER_WIDTH + p, 
+            yMin=-p, yMax=AppConfig.CHAMBER_HEIGHT + p
+        )
         lay.addWidget(self._pw)
 
-        # 物理边界外框
-        self._pw.plot([0, 9000, 9000, 0, 0], [0, 0, 15000, 15000, 0], 
+        # 绘制实验舱物理边界
+        w, h = AppConfig.CHAMBER_WIDTH, AppConfig.CHAMBER_HEIGHT
+        self._pw.plot([0, w, w, 0, 0], [0, 0, h, h, 0], 
                       pen=pg.mkPen('k', width=1.5))
 
         # 动态轨迹层
         self._scatter = pg.ScatterPlotItem(
             pxMode=False,
             brush=pg.mkBrush(200, 200, 200, 255),
-            pen=pg.mkPen(color='k', width=0.5)
+            pen=pg.mkPen(color='k', width=AppConfig.SCATTER_PEN_WIDTH)
         )
         self._pw.addItem(self._scatter)
 
