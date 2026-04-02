@@ -66,7 +66,7 @@ def _run_mode0(data_dir: str, target_group: str,
     out_path: str = os.path.join(data_dir, 'damage_evolution.csv')
     save_damage_csv(rows, out_path)
     print('-' * 60)
-    print(f'✅ 数据已保存: {out_path}')
+    print(f'数据已保存: {out_path}')
 
 
 def _run_mode1(data_dir: str, target_group: str,
@@ -82,11 +82,11 @@ def _run_mode1(data_dir: str, target_group: str,
     try:
         timestep = int(ts_input)
     except ValueError:
-        print('⚠ 无效 ID。')
+        print('无效 ID。')
         return
 
     if timestep not in ts_map:
-        print(f'⚠ 时间步 {timestep} 不在清单中。')
+        print(f'时间步 {timestep} 不在清单中。')
         return
 
     print('\n[Mode 1] 框选分析初始化...')
@@ -101,7 +101,7 @@ def _run_mode1(data_dir: str, target_group: str,
         from pyqtgraph.Qt import QtWidgets
         from visualizer.selection_view import SelectionWindow
     except ImportError:
-        print('⚠ 未安装依赖 pyqtgraph / PyQt5，无法运行 GUI 模式。')
+        print('未安装依赖 pyqtgraph / PyQt5，无法运行 GUI 模式。')
         return
 
     _inst = QtWidgets.QApplication.instance()
@@ -124,7 +124,7 @@ def _run_mode2(data_dir: str, target_group: str,
         from pyqtgraph.Qt import QtWidgets
         from visualizer.playback_view import PlaybackWindow
     except ImportError:
-        print('⚠ 未安装依赖 pyqtgraph / PyQt5，无法运行 GUI 模式。')
+        print('未安装依赖 pyqtgraph / PyQt5，无法运行 GUI 模式。')
         return
 
     _inst = QtWidgets.QApplication.instance()
@@ -142,19 +142,19 @@ def main() -> None:
     # 路径解析
     data_dir = input('请输入数据目录 (绝对或相对路径): ').strip().strip('"').strip("'")
     if not os.path.exists(data_dir):
-        print(f'⚠ 路径不存在: {data_dir}')
+        print(f'路径不存在: {data_dir}')
         return
 
     # 组别筛选
-    target_group = input('请输入分析组别 (ALL/Upper/Lower ...): ').strip() or 'ALL'
+    target_group = input('请输入分析组别 (All/Upper/Lower ...): ').strip() or 'ALL'
 
     # 扫描
     base_fn, file_list = scan_directory(data_dir)
     if not base_fn:
-        print('⚠ 缺失基准数据 (*_ini.dat)。')
+        print('缺失基准数据 (*_ini.dat)。')
         return
     if not file_list:
-        print('⚠ 缺失演化文件 (*.dat)。')
+        print('缺失演化文件 (*.dat)。')
         return
 
     print(f'扫描完成: 找到 {len(file_list)} 个演化轨迹。')
@@ -173,7 +173,7 @@ def main() -> None:
     elif choice == '2':
         _run_mode2(data_dir, target_group, base_fn, file_list)
     else:
-        print('⚠ 无效选择。')
+        print('无效选择。')
 
 
 if __name__ == '__main__':

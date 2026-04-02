@@ -1,25 +1,11 @@
-"""
-时序播放器类 (Playback Controller)。
+from typing import TYPE_CHECKING
 
-提供对损伤演化的回放功能，实时展示断裂粘结分布。
-"""
-
-from __future__ import annotations
-
-import os
-from typing import TYPE_CHECKING, Any
+import numpy as np
+import pyqtgraph as pg
+from pyqtgraph.Qt import QtCore, QtWidgets
 
 if TYPE_CHECKING:
-    import numpy as np
-    from pyqtgraph.Qt import QtCore, QtWidgets
     from core.parser import BaselineData, ParsedTimestep
-
-try:
-    import pyqtgraph as pg
-    from pyqtgraph.Qt import QtCore, QtWidgets
-except ImportError:
-    # 允许在 headless 环境下加载，但会报错无法运行
-    pass
 
 from core.calculator import (
     build_bond_endpoint_coords, bonds_to_line_data, compute_broken_bonds,
@@ -31,17 +17,17 @@ class PlaybackWindow(QtWidgets.QMainWindow):
 
     _baseline: 'BaselineData'
     _timesteps: list['ParsedTimestep']
-    _p_xy: 'np.ndarray'
-    _b_xy1: 'np.ndarray'
-    _b_xy2: 'np.ndarray'
+    _p_xy: np.ndarray
+    _b_xy1: np.ndarray
+    _b_xy2: np.ndarray
     _b_id_map: dict[int, int]
-    _pw: 'pg.PlotWidget'
-    _dyn: 'pg.PlotCurveItem'
-    _label: 'QtWidgets.QLabel'
-    _slider: 'QtWidgets.QSlider'
+    _pw: pg.PlotWidget
+    _dyn: pg.PlotCurveItem
+    _label: QtWidgets.QLabel
+    _slider: QtWidgets.QSlider
 
     # 用于加速回放的缓存: {timestep_idx -> (x, y)}
-    _cache: dict[int, tuple[Any, Any]]
+    _cache: dict[int, tuple[np.ndarray | list[float], np.ndarray | list[float]]]
 
     def __init__(self, baseline: 'BaselineData', timesteps: list['ParsedTimestep']):
         super().__init__()
@@ -96,10 +82,10 @@ class PlaybackWindow(QtWidgets.QMainWindow):
         self._label.setStyleSheet('font-weight: bold; font-size: 14px; color: #E9ECEF;')
         bar.addWidget(self._label)
 
-        self._slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+        self._slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self._slider.setMinimum(0)
         self._slider.setMaximum(max(0, len(self._timesteps) - 1))
-        self._slider.setTickPosition(QtWidgets.QSlider.TicksBelow)
+        self._slider.setTickPosition(QtWidgets.QSlider.TickPosition.TicksBelow)
         self._slider.valueChanged.connect(self._on_slider)
         self._slider.setStyleSheet(
             'QSlider::groove:horizontal { border: 1px solid #999; height: 6px; background: #333; margin: 2px 0; } '
@@ -132,8 +118,7 @@ class PlaybackWindow(QtWidgets.QMainWindow):
                 self._baseline.bond_pairs, ts.bond_pairs
             )
             
-            import numpy as np
-            broken_arr: 'np.ndarray' = np.array(list(broken_ids), dtype=np.int64)
+            broken_arr: np.ndarray = np.array(list(broken_ids), dtype=np.int64)
             kxy1, kxy2, _ = build_bond_endpoint_coords(
                 broken_arr, self._p_xy, self._b_id_map
             )

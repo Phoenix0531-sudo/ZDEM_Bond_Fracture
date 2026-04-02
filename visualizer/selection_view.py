@@ -1,24 +1,11 @@
-"""
-局部框选分析视图 (Bond Selection View)。
-
-允许用户通过鼠标矩形框选，实时计算该区域内的局部损伤率。
-"""
-
-from __future__ import annotations
-
-import os
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING:
-    import numpy as np
-    from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
-    from core.parser import BaselineData, ParsedTimestep
+import numpy as np
+import pyqtgraph as pg
+from pyqtgraph.Qt import QtCore, QtWidgets
 
-try:
-    import pyqtgraph as pg
-    from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
-except ImportError:
-    pass
+if TYPE_CHECKING:
+    from core.parser import BaselineData, ParsedTimestep
 
 from core.calculator import (
     build_bond_endpoint_coords, bonds_to_line_data, 
@@ -30,15 +17,16 @@ class CustomViewBox(pg.ViewBox):
     """自定义子类，支持鼠标两点框选。"""
     
     # 信号: (min_x, min_y, max_x, max_y)
-    sig_selection: 'QtCore.pyqtSignal' = QtCore.pyqtSignal(object)
+    sig_selection: QtCore.Signal = QtCore.Signal(object)
 
-    _rect: 'QtWidgets.QGraphicsRectItem'
-    _start: 'QtCore.QPointF | None'
+    _rect: QtWidgets.QGraphicsRectItem
+    _start: QtCore.QPointF | None
 
-    def __init__(self, *args: Any, **kwargs: Any):
-        super().__init__(*args, **kwargs)
+    def __init__(self, parent: QtWidgets.QGraphicsItem | None = None, **kwargs: Any):
+        super().__init__(parent=parent, **kwargs)
         self._rect = QtWidgets.QGraphicsRectItem()
-        pen = pg.mkPen(color='#F9C74F', width=2, style=QtCore.Qt.DashLine)
+        # 使用 PenStyle 枚举
+        pen = pg.mkPen(color='#F9C74F', width=2, style=QtCore.Qt.PenStyle.DashLine)
         self._rect.setPen(pen)
         self._rect.setBrush(pg.mkBrush(color=(249, 199, 79, 40))) # 半透明黄
         self._rect.setZValue(1e9)
@@ -46,14 +34,16 @@ class CustomViewBox(pg.ViewBox):
         self.addItem(self._rect)
         self._start = None
 
-    def mouseDragEvent(self, ev: 'QtGui.QMouseEvent', axis: Any = None) -> None:
-        if ev.button() == QtCore.Qt.LeftButton:
+    def mouseDragEvent(self, ev: Any, axis: Any = None) -> None:
+        """覆写鼠标拖拽事件。"""
+        if ev.button() == QtCore.Qt.MouseButton.LeftButton:
             ev.accept()
-            pos = self.mapSceneToView(ev.scenePos())
+            pos: QtCore.QPointF = self.mapSceneToView(ev.pos())
             if ev.isStart():
                 self._start = pos
                 self._rect.show()
             
+            x0, y0, x1, y1 = 0.0, 0.0, 0.0, 0.0
             if self._start:
                 x0, y0 = self._start.x(), self._start.y()
                 x1, y1 = pos.x(), pos.y()
@@ -63,6 +53,7 @@ class CustomViewBox(pg.ViewBox):
             if ev.isFinish() and self._start:
                 self.sig_selection.emit((min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)))
                 self._rect.hide()
+                self._start = None
         else:
             super().mouseDragEvent(ev, axis)
 
@@ -72,20 +63,20 @@ class SelectionWindow(QtWidgets.QMainWindow):
 
     _baseline: 'BaselineData'
     _ts: 'ParsedTimestep'
-    _p_xy: 'np.ndarray'
+    _p_xy: np.ndarray
     _b_id_map: dict[int, int]
-    _b_xy1: 'np.ndarray'
-    _b_xy2: 'np.ndarray'
-    _c_xy1: 'np.ndarray'
-    _c_xy2: 'np.ndarray'
-    _k_xy1: 'np.ndarray'
-    _k_xy2: 'np.ndarray'
+    _b_xy1: np.ndarray
+    _b_xy2: np.ndarray
+    _c_xy1: np.ndarray
+    _c_xy2: np.ndarray
+    _k_xy1: np.ndarray
+    _k_xy2: np.ndarray
     
-    _pw: 'pg.PlotWidget'
-    _vb: 'CustomViewBox'
-    _info: 'QtWidgets.QLabel'
-    _high: 'pg.PlotCurveItem | None'
-    _btn: 'QtWidgets.QPushButton'
+    _pw: pg.PlotWidget
+    _vb: CustomViewBox
+    _info: QtWidgets.QLabel
+    _high: pg.PlotCurveItem | None
+    _btn: QtWidgets.QPushButton
 
     def __init__(self, baseline: 'BaselineData', current_ts: 'ParsedTimestep', 
                  timestep: int, data_dir: str):
@@ -110,8 +101,7 @@ class SelectionWindow(QtWidgets.QMainWindow):
         # 时序断裂粘结
         broken_ids = compute_broken_bonds(baseline.bond_pairs, current_ts.bond_pairs)
         
-        import numpy as np
-        broken_arr: 'np.ndarray' = np.array(list(broken_ids), dtype=np.int64)
+        broken_arr: np.ndarray = np.array(list(broken_ids), dtype=np.int64)
         self._k_xy1, self._k_xy2, _ = build_bond_endpoint_coords(
             broken_arr, self._p_xy, self._b_id_map
         )
@@ -154,6 +144,7 @@ class SelectionWindow(QtWidgets.QMainWindow):
         bar.addWidget(self._btn)
         lay.addLayout(bar)
 
+        # 在 pyqtgraph 中连接信号
         self._vb.sig_selection.connect(self._on_selection)
 
     def _on_selection(self, rect: tuple[float, float, float, float]) -> None:
