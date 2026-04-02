@@ -143,12 +143,13 @@ def _parse_file(
                     continue
                 try:
                     p_id    = int(parts[1])
-                    x       = float(parts[2])
-                    y       = float(parts[3])
-                    radius  = float(parts[4])
+                    # 加固转换逻辑：强制小写以确保科学计数法 (如 1.2E+05) 被 float() 识别
+                    x       = float(parts[2].lower())
+                    y       = float(parts[3].lower())
+                    radius  = float(parts[4].lower())
                     color   = str(parts[5])   # 这是真实的分组依据
-                except ValueError:
-                    # 转换失败（如遇到意外的表头行），跳过
+                except (ValueError, IndexError):
+                    # 转换失败或索引越界（如遇到非预期格式行），直接跳过
                     continue
 
                 # 过滤分组：target_group=='ALL' 时全部接收
@@ -185,26 +186,76 @@ def _parse_file(
 def scan_directory(data_dir: str) -> tuple[str | None, list[tuple[int, str]]]:
     """
     扫描目录，识别基准文件 (*_ini.dat) 和演化文件 (*.dat)。
-    返回: (base_filename, [(timestep, filename), ...])
+
+    选取策略：
+      - 目录中可能存在多个 _ini.dat（如 0步 和 10000步），
+        选取文件名中时间步数字**最大**的那个作为唯一基准。
+        （岩石力学中，加载前的最终平衡态才是真正的 Baseline）
+      - 所有时间步 <= 基准时间步的演化文件将被自动剔除。
+
+    返回: (base_filename | None, [(timestep, filename), ...])
     """
     files: list[str] = os.listdir(data_dir)
-    base_fn: str | None = None
-    file_list: list[tuple[int, str]] = []
 
-    # 识别基准：以 _ini.dat 结尾
+    # ── 第一步：收集所有 _ini.dat，提取其时间步，选最大者 ────────────────
+    ini_candidates: list[tuple[int, str]] = []  # (ts, filename)
     for f in files:
         if f.lower().endswith('_ini.dat'):
-            base_fn = f
-            break
+            m = re.search(r'_(\d+)_ini\.dat$', f, re.IGNORECASE)
+            if m:
+                ini_candidates.append((int(m.group(1)), f))
+            else:
+                # 无数字编号的 _ini.dat 视为 ts=0
+                ini_candidates.append((0, f))
 
-    # 识别演化：以 .dat 结尾，文件名中含数字时间步
+    if not ini_candidates:
+        print('[扫描] 未找到任何 _ini.dat 基准文件。')
+        return None, []
+
+    # 时间步最大的 ini 文件 = 真正的加载前基准
+    ini_candidates.sort(key=lambda item: item[0])
+    base_ts, base_fn = ini_candidates[-1]   # 取最大
+
+    if len(ini_candidates) > 1:
+        ignored = [fn for _, fn in ini_candidates[:-1]]
+        print(f'[扫描] 发现 {len(ini_candidates)} 个 _ini.dat 文件，已按时间步选择最晚的基准：')
+        print(f'       ✓ 采用: {base_fn}  (step={base_ts})')
+        print(f'       ✗ 忽略: {ignored}')
+    else:
+        print(f'[扫描] 已自动识别加载基准文件: {base_fn}  (step={base_ts})')
+
+    # ── 第二步：收集所有普通演化 .dat，过滤掉 ts <= base_ts 的文件 ────────
+    file_list: list[tuple[int, str]] = []
+    skipped:   list[tuple[int, str]] = []
+
     for f in files:
-        if f.lower().endswith('.dat') and not f.lower().endswith('_ini.dat'):
-            match = re.search(r'_(\d+)\.', f)
-            if match:
-                file_list.append((int(match.group(1)), f))
+        if not f.lower().endswith('.dat'):
+            continue
+        if f.lower().endswith('_ini.dat'):
+            continue
+        m = re.search(r'_(\d+)\.dat$', f, re.IGNORECASE)
+        if not m:
+            continue
+        ts = int(m.group(1))
+        if ts <= base_ts:
+            # 时间步早于或等于基准，属于前期过渡文件，跳过
+            skipped.append((ts, f))
+        else:
+            file_list.append((ts, f))
 
     file_list.sort(key=lambda item: item[0])
+
+    if skipped:
+        skipped_steps = [ts for ts, _ in sorted(skipped)]
+        print(
+            f'[扫描] 已剔除 {len(skipped)} 个时间步 ≤ {base_ts} 的过渡文件: ' +
+            f'{skipped_steps}'
+        )
+
+    print(
+        f'[扫描] 扫描完成: 基准步={base_ts} | ' +
+        f'有效演化文件={len(file_list)} 个'
+    )
     return base_fn, file_list
 
 
@@ -223,8 +274,8 @@ def parse_baseline(file_path: str, target_group: str = 'ALL') -> BaselineData:
 
     if not p_ids:
         raise ValueError(
-            f'基准文件解析失败：未读取到任何颗粒数据。\n'
-            f'文件路径: {file_path}\n'
+            f'基准文件解析失败：未读取到任何颗粒数据。\n' +
+            f'文件路径: {file_path}\n' +
             f'请确认文件包含有效的 "ball data ..." 区块。'
         )
 
@@ -247,12 +298,16 @@ def parse_baseline(file_path: str, target_group: str = 'ALL') -> BaselineData:
     id_to_index: dict[int, int] = {pid: i for i, pid in enumerate(p_ids)}
 
     print(
-        f'[解析] 基准文件: {os.path.basename(file_path)}\n'
+        f'[解析] 基准文件: {os.path.basename(file_path)}\n' +
         f'       颗粒数量: {len(p_ids)}  |  初始粘结: {len(b_pairs)}'
     )
 
+    # 从文件名中提取基准时间步编号（如 all_0000010000_ini.dat → 10000）
+    _ts_match = re.search(r'_(\d+)_ini\.dat$', os.path.basename(file_path), re.IGNORECASE)
+    base_timestep: int = int(_ts_match.group(1)) if _ts_match else 0
+
     return BaselineData(
-        timestep=0,
+        timestep=base_timestep,
         filename=os.path.basename(file_path),
         target_ids=target_ids,
         bond_pairs=bond_pairs,

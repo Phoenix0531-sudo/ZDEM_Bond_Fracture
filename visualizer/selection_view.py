@@ -147,6 +147,15 @@ class SelectionWindow(QtWidgets.QMainWindow):
         # 在 pyqtgraph 中连接信号
         self._vb.sig_selection.connect(self._on_selection)
 
+        # ── 宇宙星空 Bug 修复：自动缩放视角 ──────────────────────
+        # 根据计算出来的物理坐标范围，手动校准视窗，避免试样缩成原点
+        if self._p_xy.size > 0:
+            x_min, x_max = self._p_xy[:, 0].min(), self._p_xy[:, 0].max()
+            y_min, y_max = self._p_xy[:, 1].min(), self._p_xy[:, 1].max()
+            self._pw.setRange(xRange=[x_min, x_max], yRange=[y_min, y_max], padding=0.1)
+        else:
+            self._pw.autoRange()
+
     def _on_selection(self, rect: tuple[float, float, float, float]) -> None:
         """执行选区逻辑。"""
         if self._high:

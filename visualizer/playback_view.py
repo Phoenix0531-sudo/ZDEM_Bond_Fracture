@@ -55,6 +55,14 @@ class PlaybackWindow(QtWidgets.QMainWindow):
         if self._timesteps:
             self._on_slider(0)
 
+        # ── 自动视角对焦 ──────────────────────
+        if self._p_xy.size > 0:
+            x_min, x_max = self._p_xy[:, 0].min(), self._p_xy[:, 0].max()
+            y_min, y_max = self._p_xy[:, 1].min(), self._p_xy[:, 1].max()
+            self._pw.setRange(xRange=[x_min, x_max], yRange=[y_min, y_max], padding=0.1)
+        else:
+            self._pw.autoRange()
+
     def _init_ui(self) -> None:
         """布局初始化。"""
         central = QtWidgets.QWidget()

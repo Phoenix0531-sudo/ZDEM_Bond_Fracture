@@ -45,7 +45,7 @@ def _run_mode0(data_dir: str, target_group: str,
     print(f'初始粘结: {len(baseline.bond_pairs)} 条')
 
     if len(baseline.bond_pairs) == 0:
-        print('⚠ 初始粘结数为 0，退出。')
+        print('初始粘结数为 0，退出。')
         return
 
     print('-' * 60)
@@ -136,7 +136,7 @@ def _run_mode2(data_dir: str, target_group: str,
 
 def main() -> None:
     print('=' * 60)
-    print('  ZDEM 粘结损伤分析引擎 v3.0')
+    print('  ZDEM 粘结损伤分析')
     print('=' * 60)
 
     # 路径解析
