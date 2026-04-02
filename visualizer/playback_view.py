@@ -1,9 +1,9 @@
 """
-时序回放分析窗口 (交互解放修复版)。
+时序回放分析窗口 (形态锁定版)。
 
-1. 视图解放：支持滚轮无限缩放与自由平移。
-2. 自动量程：加载数据后调用 autoRange()。
-3. 论文配色：纯白背景加细微网格。
+1. 竖向比例锁定：固定窗口为 650x1000 竖长形态。
+2. 平滑回放：同步位移、半径与损伤。
+3. 极致纯净：无网格、白底。
 """
 
 from __future__ import annotations
@@ -24,9 +24,9 @@ if TYPE_CHECKING:
 
 
 class PlaybackWindow(QtWidgets.QMainWindow):
-    """动态变形回放播放器 — 交互解放版。"""
+    """时序回放播放器 — 形态锁定版。"""
 
-    # 属性显示注解
+    # 属性类型显式注解
     _baseline: BaselineData
     _timesteps: list[ParsedTimestep]
     _label: QtWidgets.QLabel
@@ -36,8 +36,10 @@ class PlaybackWindow(QtWidgets.QMainWindow):
 
     def __init__(self, baseline: BaselineData, timesteps: list[ParsedTimestep]):
         super().__init__()
-        self.setWindowTitle('动态变形回放 — [交互解放版]')
-        self.resize(1100, 900)
+        self.setWindowTitle('动态变形回放 (Playback)')
+        
+        # ── 重点：固定为 9:15 比例的竖长窗口 ───────────────────
+        self.setFixedSize(650, 1000)
 
         # 数据缓存
         self._baseline = baseline
@@ -49,27 +51,28 @@ class PlaybackWindow(QtWidgets.QMainWindow):
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
         lay = QtWidgets.QVBoxLayout(central)
-        lay.setContentsMargins(15, 15, 15, 15)
+        lay.setContentsMargins(10, 10, 10, 10)
 
-        # 1. 顶部控制栏
-        top_ctrl = QtWidgets.QHBoxLayout()
-        self._label = QtWidgets.QLabel('滑块控制全量位移回放...')
-        self._label.setStyleSheet('font-family: Arial; font-weight: bold; font-size: 14px; color: #333;')
-        top_ctrl.addWidget(self._label)
-        top_ctrl.addStretch()
-        lay.addLayout(top_ctrl)
+        # 1. 顶部状态
+        self._label = QtWidgets.QLabel('准备...')
+        self._label.setFixedHeight(30)
+        self._label.setStyleSheet('font-family: Arial; font-weight: bold; color: #2C3E50;')
+        lay.addWidget(self._label)
 
-        # 2. 交互式绘图区 (交互解放)
+        # 2. 交互式绘图区 (形态锁定)
         self._pw = pg.PlotWidget()
         self._pw.setAspectLocked(True)
-        self._pw.showGrid(x=True, y=True, alpha=0.2)
-        
-        # 开启自由鼠标交互
+        self._pw.showGrid(x=False, y=False) # 纯净白底
         self._pw.setMouseEnabled(x=True, y=True)
-        # 移除 setLimits，允许任意范围平移/滚轮缩放
+        # 固定限位
+        self._pw.setLimits(xMin=-500, xMax=9500, yMin=-500, yMax=15500)
         lay.addWidget(self._pw)
 
-        # 3. 动态轨迹层 (物理尺寸展示)
+        # 物理边界外框
+        self._pw.plot([0, 9000, 9000, 0, 0], [0, 0, 15000, 15000, 0], 
+                      pen=pg.mkPen('k', width=1.5))
+
+        # 动态轨迹层
         self._scatter = pg.ScatterPlotItem(
             pxMode=False,
             brush=pg.mkBrush(200, 200, 200, 255),
@@ -77,35 +80,37 @@ class PlaybackWindow(QtWidgets.QMainWindow):
         )
         self._pw.addItem(self._scatter)
 
-        # 4. 时间轴滑块
+        # 4. 底部播放控制
+        panel = QtWidgets.QFrame()
+        panel.setFixedHeight(60)
+        p_lay = QtWidgets.QVBoxLayout(panel)
+        
         self._slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self._slider.setMinimum(0)
         self._slider.setMaximum(len(self._timesteps) - 1)
         self._slider.setTickPosition(QtWidgets.QSlider.TickPosition.TicksBelow)
         self._slider.setTickInterval(max(1, len(self._timesteps) // 10))
         self._slider.valueChanged.connect(self._on_slider_change)
-        self._slider.setMinimumHeight(45)
-        lay.addWidget(self._slider)
+        p_lay.addWidget(self._slider)
+        
+        lay.addWidget(panel)
 
         # 首次加载与对焦
         self._on_slider_change(0)
         self._pw.autoRange()
 
     def _on_slider_change(self, idx: int) -> None:
-        """回放刷新：同步轨迹与统计。"""
+        """回放刷新。"""
         if idx >= len(self._timesteps): return
         
         ts_data = self._timesteps[idx]
-        
-        # 损伤率统计
         b_count = len(ts_data.bond_pairs)
         b_base  = len(self._baseline.bond_pairs)
         rate    = (b_base - b_count) / b_base if b_base > 0 else 0.0
         
-        msg = f'Step: {ts_data.timestep:<8d} | 存活粘结: {b_count:<6d} | 总体损伤: {rate:.4%}'
+        msg = f'Step: {ts_data.timestep:<8d} | 存活: {b_count:<6d} | 损伤: {rate:.4%}'
         self._label.setText(msg)
         
-        # 位移轨迹动态更新 (还原鼓胀变形)
         self._scatter.setData(
             x=ts_data.particle_xy[:, 0],
             y=ts_data.particle_xy[:, 1],
