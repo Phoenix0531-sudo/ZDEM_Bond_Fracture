@@ -1,16 +1,15 @@
 """
-框选分析交互窗口 (重构视野版)。
+框选分析模块 — 可视化选区重构。
 
-修正逻辑：
-1. 主图层绘制灰色颗粒背景 (ScatterPlotItem)，杜绝只画线不画点的问题。
-2. 强制调用 PlotWidget.getViewBox().setRange()，硬编码视野适配 9:15 的岩石舱室。
-3. 空间划框结束后，后台交叉查询颗粒 ID 集合计算损伤。
+修正版：
+1. 修复 QPointF | None 类型的布尔条件判定。
+2. 增加必要的类型提示，消除 IDE 警告。
 """
 
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
 
 import numpy as np
 import pyqtgraph as pg
@@ -21,24 +20,26 @@ if TYPE_CHECKING:
 
 
 class CustomViewBox(pg.ViewBox):
-    """支持鼠标左键拖拽选框的自定义视图容器。"""
+    """支持鼠标左键拖拽选区的实时视图。"""
     
     sig_selection: QtCore.Signal = QtCore.Signal(object)
 
-    def __init__(self, parent: QtWidgets.QGraphicsItem | None = None, **kwargs: Any):
+    def __init__(self, parent: Optional[QtWidgets.QGraphicsItem] = None, **kwargs: Any):
         super().__init__(parent=parent, **kwargs)
-        # 初始化选区矩形框
+        # 初始化选区图形矩形
         self._rect = QtWidgets.QGraphicsRectItem(0, 0, 0, 0)
-        pen = pg.mkPen(color='#F1C40F', width=2, style=QtCore.Qt.PenStyle.DashLine) # 亮黄色虚线
+        
+        # 选区外观配置
+        pen = pg.mkPen(color='#F1C40F', width=2, style=QtCore.Qt.PenStyle.DashLine)
         self._rect.setPen(pen)
-        self._rect.setBrush(pg.mkBrush(color=(241, 196, 15, 30))) # 淡绿色半透明
+        self._rect.setBrush(pg.mkBrush(color=(241, 196, 15, 30)))
         self._rect.setZValue(1e9)
         self._rect.hide()
         self.addItem(self._rect)
-        self._start: QtCore.QPointF | None = None
+        self._start: Optional[QtCore.QPointF] = None
 
-    def mouseDragEvent(self, ev: Any, axis: Any = None) -> None:
-        """覆写拖拽事件实现划框操作。"""
+    def mouseDragEvent(self, ev: Any, axis: Optional[Any] = None) -> None:
+        """覆写拖拽事件。"""
         if ev.button() == QtCore.Qt.MouseButton.LeftButton:
             ev.accept()
             pos: QtCore.QPointF = self.mapSceneToView(ev.pos())
@@ -47,41 +48,41 @@ class CustomViewBox(pg.ViewBox):
                 self._rect.setRect(pos.x(), pos.y(), 0, 0)
                 self._rect.show()
             elif ev.isFinish():
-                if self._start:
+                if self._start is not None:
                     p1, p2 = self._start, pos
-                    x_min, x_max = min(p1.x(), p2.x()), max(p1.x(), p2.x())
-                    y_min, y_max = min(p1.y(), p2.y()), max(p1.y(), p2.y())
-                    self.sig_selection.emit((x_min, y_min, x_max, y_max))
+                    xmin, xmax = min(p1.x(), p2.x()), max(p1.x(), p2.x())
+                    ymin, ymax = min(p1.y(), p2.y()), max(p1.y(), p2.y())
+                    self.sig_selection.emit((xmin, ymin, xmax, ymax))
                 self._start = None
                 self._rect.hide()
             else:
-                if self._start:
+                if self._start is not None:
                     p1, p2 = self._start, pos
-                    x, y = min(p1.x(), p2.x()), min(p1.y(), p2.y())
-                    w, h = abs(p1.x() - p2.x()), abs(p1.y() - p2.y())
-                    self._rect.setRect(x, y, w, h)
+                    rx, ry = min(p1.x(), p2.x()), min(p1.y(), p2.y())
+                    rw, rh = abs(p1.x() - p2.x()), abs(p1.y() - p2.y())
+                    self._rect.setRect(rx, ry, rw, rh)
         else:
             super().mouseDragEvent(ev, axis)
 
 
 class SelectionWindow(QtWidgets.QMainWindow):
-    """区域细节框选分析窗口。"""
+    """区域统计与交互主窗口。"""
 
     def __init__(self, baseline: BaselineData, current: ParsedTimestep, 
                  timestep: int, data_dir: str):
         super().__init__()
-        self.setWindowTitle(f'框选损伤分析 - [时间步 {timestep}]')
-        self.resize(1000, 900)
+        self.setWindowTitle(f'分析选区 - 时间步 {timestep}')
+        self.resize(1100, 850)
 
         # 数据持久化
-        self._p_ids = baseline.particle_ids
-        self._p_xy  = baseline.particle_xy
-        self._b_ids = baseline.bond_pairs
-        self._c_ids = current.bond_pairs
+        self._p_ids: np.ndarray = baseline.particle_ids
+        self._p_xy:  np.ndarray = baseline.particle_xy
+        self._b_ids: np.ndarray = baseline.bond_pairs
+        self._c_ids: np.ndarray = current.bond_pairs
         
-        self._data_dir = data_dir
-        self._timestep = timestep
-        self._selection_cache: dict | None = None
+        self._data_dir: str = data_dir
+        self._timestep: int = timestep
+        self._selection_cache: Optional[Dict[str, Any]] = None
 
         self._init_ui()
 
@@ -91,132 +92,100 @@ class SelectionWindow(QtWidgets.QMainWindow):
         lay = QtWidgets.QVBoxLayout(central)
         lay.setContentsMargins(10, 10, 10, 10)
 
-        # 核心图形控件
-        self._vb = CustomViewBox()
-        self._pw = pg.PlotWidget(viewBox=self._vb)
+        # 核心图形容器
+        self._vb: CustomViewBox = CustomViewBox()
+        self._pw: pg.PlotWidget = pg.PlotWidget(viewBox=self._vb)
         self._pw.setAspectLocked(True)
-        self._pw.setBackground('#0D1117') # 深空黑底座
+        self._pw.setBackground('#0D1117') 
+        self._pw.showGrid(x=True, y=True, alpha=0.1)
         lay.addWidget(self._pw)
 
-        # ── 重点：绘制颗粒本体 (灰色背景散点) ─────────────
-        # 这是为了展现试样物理轮廓，不再是之前的盲视划框
-        self._scatter = pg.ScatterPlotItem(
-            pos=self._p_xy,
-            size=3,              # 调整颗粒表现
-            brush='#30363D',     # 颗粒背景颜色 (灰色)
-            pen=None,
-            hoverable=False
+        # 1. 主层：绘制灰色颗粒本体背景
+        self._scatter: pg.ScatterPlotItem = pg.ScatterPlotItem(
+            pos=self._p_xy, size=3, brush='#30363D', pen=None, hoverable=False
         )
         self._pw.addItem(self._scatter)
 
-        # 高亮图层
-        self._high = pg.ScatterPlotItem(
-            size=5, 
-            brush='#238636',     # 被选中的颗粒变为绿色
-            pen=pg.mkPen(color='#3FB950', width=1)
+        # 2. 高亮层：映射选中区域
+        self._high: pg.ScatterPlotItem = pg.ScatterPlotItem(
+            size=5, brush='#238636', pen=pg.mkPen(color='#3FB950', width=1)
         )
         self._pw.addItem(self._high)
 
-        # 操作提示与按钮
-        ctrl_bar = QtWidgets.QHBoxLayout()
-        self._info = QtWidgets.QLabel('模式：框选分析 | 操作：点击左键拖拽框选物理颗粒')
+        # 状态统计栏
+        panel = QtWidgets.QFrame()
+        panel_lay = QtWidgets.QHBoxLayout(panel)
+        self._info: QtWidgets.QLabel = QtWidgets.QLabel('等待划定区域...')
         self._info.setStyleSheet('font-family: Arial; font-size: 13px; color: #C9D1D9;')
-        ctrl_bar.addWidget(self._info)
-        
-        ctrl_bar.addStretch()
+        panel_lay.addWidget(self._info)
+        panel_lay.addStretch()
 
-        self._btn = QtWidgets.QPushButton('导出分析报告 (CSV)')
+        self._btn: QtWidgets.QPushButton = QtWidgets.QPushButton('导出分析结果')
         self._btn.setEnabled(False)
         self._btn.setStyleSheet(
-            'QPushButton { background: #238636; color: white; padding: 6px 15px; border-radius: 4px; font-weight: bold; font-size: 13px; } '
+            'QPushButton { background: #238636; color: white; padding: 6px 12px; border-radius: 4px; font-weight: bold; } '
             'QPushButton:disabled { background: #21262D; color: #484F58; }'
         )
         self._btn.clicked.connect(self._on_export)
-        ctrl_bar.addWidget(self._btn)
-        lay.addLayout(ctrl_bar)
+        panel_lay.addWidget(self._btn)
+        lay.addWidget(panel)
 
-        # 连接交互信号
         self._vb.sig_selection.connect(self._on_selection)
         
-        # ── 终极修复：硬编码物理视野 ───────────────────────
-        # 强行对齐 ZDEM 加载舱尺寸 (适配真实实验尺度)
-        # 即使之前的坐标点飞到天文单位范围，当前视界依然会死锁在 [0, 9000] x [0, 15000]
-        self._pw.getViewBox().setRange(
-            xRange=(0, 9000), 
-            yRange=(0, 15000), 
-            padding=0
-        )
+        # 强制视野对焦 (适配 9000x15000 区域)
+        self._pw.getViewBox().setRange(xRange=(0, 9000), yRange=(0, 15000), padding=0)
 
-    def _on_selection(self, rect: tuple[float, float, float, float]) -> None:
-        """核心选区统计逻辑。"""
+    def _on_selection(self, rect: Tuple[float, float, float, float]) -> None:
+        """核心选区分析算法。"""
         from core.calculator import filter_particles_in_rect, count_internal_bonds
 
-        # 1. 空间检测落入区域的颗粒索引
         mask = filter_particles_in_rect(self._p_xy, rect)
-        indices = np.where(mask)[0]
-        n_parts = len(indices)
+        idxs = np.where(mask)[0]
+        num_p = len(idxs)
 
-        if n_parts == 0:
-            self._info.setText('选区内无有效物理颗粒。')
+        if num_p == 0:
+            self._info.setText('选区内无有效数据点。')
             self._high.setData(pos=np.empty((0, 2)))
             self._btn.setEnabled(False)
             return
 
-        # 2. 映射 ID 集合并查询粘结状态
-        selected_ids_array = self._p_ids[indices]
-        selected_ids_set = set(selected_ids_array.tolist())
+        # 映射 ID 集合进行后台交叉查询
+        sel_ids = self._p_ids[idxs]
+        id_set = set(sel_ids.tolist())
 
-        n_base = count_internal_bonds(self._b_ids, selected_ids_set)
-        n_curr = count_internal_bonds(self._c_ids, selected_ids_set)
+        n_base = count_internal_bonds(self._b_ids, id_set)
+        n_curr = count_internal_bonds(self._c_ids, id_set)
         n_broke = n_base - n_curr
-        dmg = n_broke / n_base if n_base > 0 else 0.0
+        rate = n_broke / n_base if n_base > 0 else 0.0
 
-        # 3. 更新图形高亮状态
-        self._high.setData(pos=self._p_xy[indices])
+        # UI 更新回显
+        self._high.setData(pos=self._p_xy[idxs])
+        self._info.setText(f'已选颗粒: {num_p} | 区域粘结峰值: {n_base} | 破坏: {n_broke} | 损伤率: {rate:.4%}')
         
-        # 4. 更新下方面板文字
-        summary = (
-            f"结果：[颗粒 {n_parts}] | "
-            f"[区域粘结: {n_base}] | [破坏: {n_broke}] | "
-            f"[损伤率: {dmg:.4%}]"
-        )
-        self._info.setText(summary)
-        self._info.setStyleSheet('font-family: Arial; font-size: 13px; font-weight: bold; color: #58A6FF;')
-        
-        # 5. 缓存导出信息
         self._selection_cache = {
-            'timestep': self._timestep,
-            'rect': rect,
-            'n_parts': n_parts,
-            'ids': selected_ids_array,
-            'n_base': n_base,
-            'n_broken': n_broke,
-            'damage': dmg
+            'timestep': self._timestep, 'rect': rect, 'n_parts': num_p,
+            'ids': sel_ids, 'n_base': n_base, 'n_broken': n_broke, 'damage': rate
         }
         self._btn.setEnabled(True)
 
     def _on_export(self) -> None:
-        """保存当前区域细节报告。"""
-        if not self._selection_cache: return
-        
-        cache = self._selection_cache
-        fn = f"selection_detail_step_{self._timestep}.csv"
-        fp = os.path.join(self._data_dir, fn)
+        """结果导出为 CSV。"""
+        if self._selection_cache is None: return
+        c = self._selection_cache
+        fp = os.path.join(self._data_dir, f'selection_step_{self._timestep}.csv')
         
         import csv
         with open(fp, 'w', newline='', encoding='utf-8-sig') as f:
             writer = csv.writer(f)
-            writer.writerow(['Analysis Detail Log'])
-            writer.writerow(['Step', cache['timestep']])
-            writer.writerow(['Range X', f"{cache['rect'][0]} ~ {cache['rect'][2]}"])
-            writer.writerow(['Range Y', f"{cache['rect'][1]} ~ {cache['rect'][3]}"])
-            writer.writerow(['Physical Particles', cache['n_parts']])
-            writer.writerow(['Initial Bonds', cache['n_base']])
-            writer.writerow(['Broken Bonds', cache['n_broken']])
-            writer.writerow(['Local Damage Rate', f"{cache['damage']:.6f}"])
+            writer.writerow(['ZDEM Analysis Selection Report'])
+            writer.writerow(['Step', c['timestep']])
+            writer.writerow(['BaseP', c['n_parts']])
+            writer.writerow(['BaseB', c['n_base']])
+            writer.writerow(['BrokenB', c['n_broken']])
+            writer.writerow(['DmgR', f"{c['damage']:.6f}"])
             writer.writerow([])
-            writer.writerow(['Contained Particle IDs List'])
-            for pid in cache['ids']:
+            writer.writerow(['Particle IDs'])
+            for pid in c['ids']:
                 writer.writerow([pid])
         
-        QtWidgets.QMessageBox.information(self, '导出成功', f"数据报告已生成在同目录下：\n{fn}")
+        QtWidgets.QMessageBox.information(self, '导出成功', f'报告已生成：\n{fp}')
