@@ -1,10 +1,10 @@
 """
-框选分析交互窗口 (论文级渲染修复版)。
+框选分析模块 — 视野与 ROI 交互逻辑深度修复版。
 
 核心修复：
-1. 主图层使用当前时间步变形后的坐标 (current.particle_xy) 进行绘图！
-2. 强制开启物理窗口模式 (pxMode=False)，且基于颗粒直径 (radius*2) 建模显示物理厚度。
-3. 全局白底黑字主题，锁定负数轴，对焦 [0, 9000] x [0, 15000] 岩石舱。
+1. 视图全貌：使用 QRectF 强制使 9000x15000 区域适应窗口，解决垂直截断问题。
+2. 初始清零：确保启动时全场颗粒为默认灰色，杜绝残留高亮。
+3. ROI 高亮：采用 pg.RectROI 交互框，通过向量化计算实时更新颗粒的 Brush 数组实现染色。
 """
 
 from __future__ import annotations
@@ -16,79 +16,38 @@ import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
 
-# ── 全局白底论文主题配置 ───────────────────────────────
-pg.setConfigOption('background', 'w')  # 白底
-pg.setConfigOption('foreground', 'k')  # 黑字
+# 全局论文级主题配置
+pg.setConfigOption('background', 'w')
+pg.setConfigOption('foreground', 'k')
 
 if TYPE_CHECKING:
     from core.parser import BaselineData, ParsedTimestep
 
 
-class CustomViewBox(pg.ViewBox):
-    """支持鼠标拖拽选区的实时物理视图容器。"""
-    
-    sig_selection: QtCore.Signal = QtCore.Signal(object)
-
-    def __init__(self, parent: Optional[QtWidgets.QGraphicsItem] = None, **kwargs: Any):
-        super().__init__(parent=parent, **kwargs)
-        # 初始化选区图形矩形
-        self._rect = QtWidgets.QGraphicsRectItem(0, 0, 0, 0)
-        # 选区外观：亮橙色虚线
-        pen = pg.mkPen(color='#E67E22', width=2, style=QtCore.Qt.PenStyle.DashLine)
-        self._rect.setPen(pen)
-        self._rect.setBrush(pg.mkBrush(color=(230, 126, 34, 30))) # 极浅的淡橙色背景
-        self._rect.setZValue(1e9)
-        self._rect.hide()
-        self.addItem(self._rect)
-        self._start: Optional[QtCore.QPointF] = None
-
-    def mouseDragEvent(self, ev: Any, axis: Optional[Any] = None) -> None:
-        if ev.button() == QtCore.Qt.MouseButton.LeftButton:
-            ev.accept()
-            pos: QtCore.QPointF = self.mapSceneToView(ev.pos())
-            if ev.isStart():
-                self._start = pos
-                self._rect.setRect(pos.x(), pos.y(), 0, 0)
-                self._rect.show()
-            elif ev.isFinish():
-                if self._start is not None:
-                    p1, p2 = self._start, pos
-                    xmin, xmax = min(p1.x(), p2.x()), max(p1.x(), p2.x())
-                    ymin, ymax = min(p1.y(), p2.y()), max(p1.y(), p2.y())
-                    self.sig_selection.emit((xmin, ymin, xmax, ymax))
-                self._start = None
-                self._rect.hide()
-            else:
-                if self._start is not None:
-                    p1, p2 = self._start, pos
-                    rx, ry = min(p1.x(), p2.x()), min(p1.y(), p2.y())
-                    rw, rh = abs(p1.x() - p2.x()), abs(p1.y() - p2.y())
-                    self._rect.setRect(rx, ry, rw, rh)
-        else:
-            super().mouseDragEvent(ev, axis)
-
-
 class SelectionWindow(QtWidgets.QMainWindow):
-    """区域统计交互主窗口。"""
+    """具有交互式 ROI 的区域统计分析窗口。"""
 
     def __init__(self, baseline: BaselineData, current: ParsedTimestep, 
                  timestep: int, data_dir: str):
         super().__init__()
-        self.setWindowTitle(f'框选分析工具 — [时间步 {timestep} 实时位移变形显示]')
+        self.setWindowTitle(f'框选分析控制台 — [时间步 {timestep}]')
         self.resize(1100, 950)
 
-        # ── 数据核心映射 ── 
-        # 本模式核心在于查看特定步的变形
-        self._p_ids: np.ndarray = current.particle_ids      # 仅包含主体粒子的 ID
-        self._p_xy:  np.ndarray = current.particle_xy       # 关键：加载真实的受压变形位移坐标
-        self._p_rad: np.ndarray = current.particle_radii    # 实时的物性半径
-        
-        self._b_ids: np.ndarray = baseline.bond_pairs
-        self._c_ids: np.ndarray = current.bond_pairs
+        # ── 数据持久化核心 ──
+        self._p_ids: np.ndarray = current.particle_ids      # ID 序列 (N,)
+        self._p_xy:  np.ndarray = current.particle_xy       # 实时坐标 (N, 2)
+        self._p_rad: np.ndarray = current.particle_radii    # 实时直径 (N,)
+
+        self._b_ids: np.ndarray = baseline.bond_pairs       # 基准粘结 (M_base, 2)
+        self._c_ids: np.ndarray = current.bond_pairs        # 当前步粘结 (M_curr, 2)
         
         self._data_dir: str = data_dir
         self._timestep: int = timestep
         self._selection_cache: Optional[Dict[str, Any]] = None
+
+        # ── 样式常量 ──
+        self._default_brush = pg.mkBrush(180, 180, 180, 255) # 默认中灰色
+        self._highlight_brush = pg.mkBrush(39, 174, 96, 255) # 高亮鲜绿色
 
         self._init_ui()
 
@@ -99,77 +58,94 @@ class SelectionWindow(QtWidgets.QMainWindow):
         lay.setContentsMargins(10, 10, 10, 10)
 
         # 核心图形容器
-        self._vb: CustomViewBox = CustomViewBox()
-        self._pw: pg.PlotWidget = pg.PlotWidget(viewBox=self._vb)
+        self._pw = pg.PlotWidget()
         self._pw.setAspectLocked(True)
-        # 开启辅助网格，符合工程制图
         self._pw.showGrid(x=True, y=True, alpha=0.3)
+        self._pw.setLimits(xMin=-1000, xMax=10000, yMin=-1000, yMax=16000)
         
-        # 锁死物理视野 [0, 9000] x [0, 15000]
-        self._pw.setLimits(xMin=0, xMax=9000, yMin=0, yMax=15000)
-        self._pw.setRange(xRange=[0, 9000], yRange=[0, 15000], padding=0.05)
+        # ── 重点修复：强制 Y 轴全貌可见 (适配又高又瘦的试样) ──
+        # 哪怕 X 轴留白，也必须完整显示 0-15000 区域
+        full_rect = QtCore.QRectF(0, 0, 9000, 15000)
+        self._pw.setRange(rect=full_rect, padding=0.05)
+        
         lay.addWidget(self._pw)
 
-        # 1. 主层：绘制当前时间步变形后的真实物理颗粒
-        # pxMode=False 将 size 锁死在物理坐标尺度 (直径) 上
-        self._scatter: pg.ScatterPlotItem = pg.ScatterPlotItem(
+        # 1. 唯一的散点图层 (初始全灰)
+        # pxMode=False 开启物理半径展示
+        self._scatter = pg.ScatterPlotItem(
             x=self._p_xy[:, 0],
             y=self._p_xy[:, 1],
-            size=self._p_rad * 2,    # 真实直径
-            pxMode=False,            # 关键：开启物理比例模式
-            brush=pg.mkBrush(200, 200, 200, 255), # 论文级浅灰色填充
-            pen=pg.mkPen(color='k', width=0.5),    # 极细黑边框
+            size=self._p_rad * 2,
+            pxMode=False,
+            brush=self._default_brush,
+            pen=pg.mkPen(color='k', width=0.5),
             hoverable=False
         )
         self._pw.addItem(self._scatter)
 
-        # 2. 高亮选区颗粒图层 (保持物理尺寸)
-        self._high: pg.ScatterPlotItem = pg.ScatterPlotItem(
-            pxMode=False,
-            brush='#27AE60',         # 选中为嫩绿色
-            pen=pg.mkPen(color='k', width=0.5)
-        )
-        self._pw.addItem(self._high)
+        # 2. 交互式 RectROI
+        # 初始放置在画面中央，用户去拖拽调整
+        self._roi = pg.RectROI([3500, 6500], [2000, 2000], pen=pg.mkPen('#E67E22', width=3))
+        self._roi.addScaleHandle([1, 1], [0, 0])      # 添加缩放手柄
+        self._roi.addScaleHandle([0, 0], [1, 1])
+        self._pw.addItem(self._roi)
 
-        # 下方控制统计栏
+        # 连接 ROI 变动结束后的处理信号
+        self._roi.sigRegionChangeFinished.connect(self._on_roi_update)
+
+        # 下方统计栏
         panel = QtWidgets.QFrame()
-        panel.setStyleSheet('background: #FAFAFA; border-top: 1px solid #E0E0E0;')
+        panel.setStyleSheet('background: #FAFAFA; border-top: 1px solid #DCDCDC;')
         panel_lay = QtWidgets.QHBoxLayout(panel)
-        self._info: QtWidgets.QLabel = QtWidgets.QLabel('视野：0-9000, 0-15000 | 等待框选...')
+        self._info = QtWidgets.QLabel('模式：ROI 选区分析 | 操作：拖拽或缩放中央橙色选框')
         self._info.setStyleSheet('font-family: Consolas; font-size: 13px; color: #333;')
         panel_lay.addWidget(self._info)
         panel_lay.addStretch()
 
-        self._btn: QtWidgets.QPushButton = QtWidgets.QPushButton('导出分析报告')
+        self._btn = QtWidgets.QPushButton('导出选区报告')
         self._btn.setEnabled(False)
         self._btn.setStyleSheet(
-            'QPushButton { background: #2980B9; color: white; border-radius: 4px; padding: 6px 15px; border: none; font-weight: bold; } '
+            'QPushButton { background: #2980B9; color: white; padding: 6px 15px; border-radius: 4px; border: none; font-weight: bold; } '
             'QPushButton:hover { background: #3498DB; }'
-            'QPushButton:disabled { background: #E0E0E0; color: #9E9E9E; }'
+            'QPushButton:disabled { background: #E0E0E0; }'
         )
         self._btn.clicked.connect(self._on_export)
         panel_lay.addWidget(self._btn)
         lay.addWidget(panel)
 
-        self._vb.sig_selection.connect(self._on_selection)
-
-    def _on_selection(self, rect: Tuple[float, float, float, float]) -> None:
-        """从空间范围 -> 颗粒索引 -> 粘结状态查询的核心闭环。"""
+    def _on_roi_update(self) -> None:
+        """核心交互：当用户移动或缩放 ROI 框时，颗粒高亮并更新统计。"""
         from core.calculator import filter_particles_in_rect, count_internal_bonds
 
+        # 1. 获取 ROI 的准确几何边界
+        pos = self._roi.pos()
+        size = self._roi.size()
+        x_min, y_min = pos[0], pos[1]
+        x_max, y_max = x_min + size[0], y_min + size[1]
+        rect = (x_min, y_min, x_max, y_max)
+
+        # 2. Numpy 向量化判断选区内颗粒
         mask = filter_particles_in_rect(self._p_xy, rect)
         indices = np.where(mask)[0]
-        num_p = len(indices)
+        n_parts = len(indices)
 
-        if num_p == 0:
-            self._info.setText('选区内无主体物理颗粒。')
-            self._high.setData(pos=np.empty((0, 2)))
+        # 3. ── 核心高亮：动态生成画刷数组 ──
+        # 先创建一个全灰的数组，再对索引部分染色
+        brushes = np.array([self._default_brush] * len(self._p_xy))
+        if n_parts > 0:
+            brushes[indices] = self._highlight_brush
+        
+        # 将新画刷应用到视图
+        self._scatter.setBrush(brushes)
+
+        if n_parts == 0:
+            self._info.setText('选框内当前无有效物理颗粒。')
             self._btn.setEnabled(False)
             return
 
-        # 后台 ID 集合交叉查询
-        curr_ids = self._p_ids[indices]
-        id_set = set(curr_ids.tolist())
+        # 4. 后台 ID 交叉统计粘结状态
+        selected_ids = self._p_ids[indices]
+        id_set = set(selected_ids.tolist())
 
         n_base = count_internal_bonds(self._b_ids, id_set)
         n_curr = count_internal_bonds(self._c_ids, id_set)
@@ -177,44 +153,36 @@ class SelectionWindow(QtWidgets.QMainWindow):
         rate = n_broke / n_base if n_base > 0 else 0.0
 
         # UI 反馈
-        self._high.setData(
-            x=self._p_xy[indices, 0],
-            y=self._p_xy[indices, 1],
-            size=self._p_rad[indices] * 2
-        )
-        msg = f'选中: {num_p} 个 | 基准粘结: {n_base} | 破坏: {n_broke} | 损伤率: {rate:.4%}'
+        msg = f'选框内颗粒: {n_parts} | 区域基准粘结: {n_base} | 破坏数: {n_broke} | 损伤率: {rate:.4%}'
         self._info.setText(msg)
         self._info.setStyleSheet('font-family: Consolas; font-size: 13px; font-weight: bold; color: #E67E22;')
         
         self._selection_cache = {
-            'timestep': self._timestep, 'rect': rect, 'n_parts': num_p,
-            'ids': curr_ids, 'n_base': n_base, 'n_broken': n_broke, 'damage': rate
+            'timestep': self._timestep, 'rect': rect, 'n_parts': n_parts,
+            'ids': selected_ids, 'n_base': n_base, 'n_broken': n_broke, 'damage': rate
         }
         self._btn.setEnabled(True)
 
     def _on_export(self) -> None:
-        """导出详细数据 CSV。"""
         if self._selection_cache is None: return
         c = self._selection_cache
-        fn = f"dmg_selection_step_{self._timestep}.csv"
+        fn = f"roi_analysis_step_{self._timestep}.csv"
         fp = os.path.join(self._data_dir, fn)
         
         import csv
-        try:
-            with open(fp, 'w', newline='', encoding='utf-8-sig') as f:
-                writer = csv.writer(f)
-                writer.writerow(['ZDEM Damage Report - Region Selection'])
-                writer.writerow(['Step', c['timestep']])
-                writer.writerow(['X_Range', f"{c['rect'][0]:.2f} - {c['rect'][2]:.2f}"])
-                writer.writerow(['Y_Range', f"{c['rect'][1]:.2f} - {c['rect'][3]:.2f}"])
-                writer.writerow(['Active Particles', c['n_parts']])
-                writer.writerow(['Initial Internal Bonds', c['n_base']])
-                writer.writerow(['Current Broken Bonds', c['n_broken']])
-                writer.writerow(['Local Damage Rate', f"{c['damage']:.6f}"])
-                writer.writerow([])
-                writer.writerow(['Selected Particle ID List'])
-                for pid in c['ids']:
-                    writer.writerow([pid])
-            QtWidgets.QMessageBox.information(self, '导出成功', f"详细报告已生成：\n{fn}")
-        except Exception as e:
-            QtWidgets.QMessageBox.warning(self, '解析错误', f"写入失败：\n{str(e)}")
+        with open(fp, 'w', newline='', encoding='utf-8-sig') as f:
+            writer = csv.writer(f)
+            writer.writerow(['ZDEM Region Analysis (ROI) Report'])
+            writer.writerow(['Step', c['timestep']])
+            writer.writerow(['ROI_X_Range', f"{c['rect'][0]:.1f} - {c['rect'][2]:.1f}"])
+            writer.writerow(['ROI_Y_Range', f"{c['rect'][1]:.1f} - {c['rect'][3]:.1f}"])
+            writer.writerow(['Physical_Particles', c['n_parts']])
+            writer.writerow(['Initial_Region_Bonds', c['n_base']])
+            writer.writerow(['Current_Broken_Bonds', c['n_broken']])
+            writer.writerow(['Local_Damage_Rate', f"{c['damage']:.6f}"])
+            writer.writerow([])
+            writer.writerow(['Particle ID List in ROI'])
+            for pid in c['ids']:
+                writer.writerow([pid])
+        
+        QtWidgets.QMessageBox.information(self, '导出成功', f"数据已保存：\n{fn}")
