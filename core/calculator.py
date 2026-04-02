@@ -42,12 +42,23 @@ def build_bond_endpoint_coords(
         a: int = row[0]
         b: int = row[1]
         try:
-            idx1[i] = id_to_index[a]
-            idx2[i] = id_to_index[b]
+            v_a = id_to_index[a]
+            v_b = id_to_index[b]
+            idx1[i] = v_a
+            idx2[i] = v_b
         except KeyError:
             valid[i] = False
+            # 填入 0 只是为了占位，最终会通过 valid 过滤掉
+            idx1[i] = 0
+            idx2[i] = 0
 
-    return particle_xy[idx1], particle_xy[idx2], valid
+    if not np.any(valid):
+        return (np.empty((0, 2), dtype=np.float64), 
+                np.empty((0, 2), dtype=np.float64), 
+                valid)
+
+    # 关键修复：只对 valid 为 True 的部分进行坐标映射，彻底杜绝 np.empty 内存垃圾
+    return particle_xy[idx1[valid]], particle_xy[idx2[valid]], valid
 
 
 def bonds_to_line_data(xy1: 'np.ndarray', xy2: 'np.ndarray') -> 'tuple[np.ndarray, np.ndarray]':

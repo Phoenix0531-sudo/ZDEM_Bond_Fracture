@@ -105,6 +105,16 @@ class PlaybackWindow(QtWidgets.QMainWindow):
 
     def _render_background(self) -> None:
         """绘制所有基准粘结 (半透明灰色作为底图)。"""
+        # ── 绘制颗粒本体背景点 ──────────────────────
+        p_item = pg.ScatterPlotItem(
+            pos=self._p_xy, 
+            size=3, 
+            brush='#212529', 
+            pen=None, 
+            hoverable=False
+        )
+        self._pw.addItem(p_item)
+
         bx, by = bonds_to_line_data(self._b_xy1, self._b_xy2)
         bg_pen = pg.mkPen(color='#343A40', width=0.8) # 深灰
         bg_item = pg.PlotCurveItem(bx, by, pen=bg_pen, connect='pairs')

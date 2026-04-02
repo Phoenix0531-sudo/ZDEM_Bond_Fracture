@@ -143,13 +143,17 @@ def _parse_file(
                     continue
                 try:
                     p_id    = int(parts[1])
-                    # 加固转换逻辑：强制小写以确保科学计数法 (如 1.2E+05) 被 float() 识别
+                    # 强力转换并强制处理小写。
                     x       = float(parts[2].lower())
                     y       = float(parts[3].lower())
                     radius  = float(parts[4].lower())
-                    color   = str(parts[5])   # 这是真实的分组依据
+                    color   = str(parts[5])
+
+                    # 异常值清洗：任何坐标 > 1e8 视为物理上的垃圾读入。
+                    if abs(x) > 1e8 or abs(y) > 1e8:
+                        continue
+
                 except (ValueError, IndexError):
-                    # 转换失败或索引越界（如遇到非预期格式行），直接跳过
                     continue
 
                 # 过滤分组：target_group=='ALL' 时全部接收
@@ -296,6 +300,15 @@ def parse_baseline(file_path: str, target_group: str = 'ALL') -> BaselineData:
 
     # 建立 ID → 行索引映射（用于 O(1) 坐标查询）
     id_to_index: dict[int, int] = {pid: i for i, pid in enumerate(p_ids)}
+
+    # 终端极值验证
+    x_min, x_max = particle_xy[:, 0].min(), particle_xy[:, 0].max()
+    y_min, y_max = particle_xy[:, 1].min(), particle_xy[:, 1].max()
+    print(
+        f'[验证] 坐标扫描极值：\n' +
+        f'       X: [{x_min:.3e}, {x_max:.3e}]\n' +
+        f'       Y: [{y_min:.3e}, {y_max:.3e}]'
+    )
 
     print(
         f'[解析] 基准文件: {os.path.basename(file_path)}\n' +

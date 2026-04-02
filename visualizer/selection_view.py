@@ -24,7 +24,7 @@ class CustomViewBox(pg.ViewBox):
 
     def __init__(self, parent: QtWidgets.QGraphicsItem | None = None, **kwargs: Any):
         super().__init__(parent=parent, **kwargs)
-        self._rect = QtWidgets.QGraphicsRectItem()
+        self._rect = QtWidgets.QGraphicsRectItem(0, 0, 0, 0)
         # 使用 PenStyle 枚举
         pen = pg.mkPen(color='#F9C74F', width=2, style=QtCore.Qt.PenStyle.DashLine)
         self._rect.setPen(pen)
@@ -117,7 +117,16 @@ class SelectionWindow(QtWidgets.QMainWindow):
         self._pw = pg.PlotWidget(viewBox=self._vb)
         self._pw.setAspectLocked(True)
         self._pw.setBackground('#1a1a2e')
-        lay.addWidget(self._pw)
+        # ── 底部背景层: 绘制所有颗粒点 ──────────────────────
+        # 这是为了展现试样轮廓，即使没有粘结也能看到形状
+        p_item = pg.ScatterPlotItem(
+            pos=self._p_xy, 
+            size=3,              # 颗粒大小
+            brush='#343A40',     # 深灰色背景点
+            pen=None, 
+            hoverable=False
+        )
+        self._pw.addItem(p_item)
 
         # 背景层: 全局存活粘结
         cx, cy = bonds_to_line_data(self._c_xy1, self._c_xy2)
