@@ -148,8 +148,13 @@ class SelectionWindow(QtWidgets.QMainWindow):
         # 连接信号
         self._vb.sig_selection.connect(self._on_selection)
         
-        # 自动缩放视野
-        self._pw.autoRange()
+        # ── 重点：硬编码实验区域尺寸 (适配 ZDEM 岩石实验舱) ─────────────
+        # 强制设置初始视野为 X:[0, 9000], Y:[0, 15000]，适配真实物理舱体
+        self._pw.getViewBox().setRange(
+            xRange=(0, 9000), 
+            yRange=(0, 15000), 
+            padding=0
+        )
 
     def _on_selection(self, rect: tuple[float, float, float, float]) -> None:
         """核心逻辑：从空间范围 -> ID 集合 -> 粘结状态查询。"""

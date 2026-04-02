@@ -95,23 +95,17 @@ def _parse_file(
         target_group  : 目标颜色分组，'ALL' 则全部接收
         need_particles: 是否解析 ball data（时间步只需粘结时可设为 False）
     """
-    p_ids:   list[int]              = []
-    p_x:     list[float]            = []
-    p_y:     list[float]            = []
-    p_radii: list[float]            = []
-    p_colors: list[str]             = []
-    b_pairs: list[tuple[int, int]]  = []
+    p_ids, p_x, p_y, p_radii, p_colors = [], [], [], [], []
+    b_pairs = []
 
-    # 当前区块状态
-    section: str = _SEC_NONE
-
+    section = _SEC_NONE
     with open(file_path, 'r', encoding='utf-8', errors='replace') as fh:
         for raw_line in fh:
             line = raw_line.strip()
             if not line:
                 continue
 
-            # ── 区块状态切换 ──────────────────────────────
+            # ── 状态机切换 ──────────────────────────────
             if '...' in line:
                 lower = line.lower()
                 if 'ball data' in lower:
@@ -122,45 +116,47 @@ def _parse_file(
                     section = _SEC_SKIP
                 continue
 
-            # ── 过滤非数据行 (必须以数字开头) ─────────────────────────
+            # ── 数据行校验：必须以数字开头 ───────────────────────
             if not line[0].isdigit():
                 continue
 
             if section == _SEC_SKIP or section == _SEC_NONE:
                 continue
 
-            # ── 解析逻辑：直接使用 List 收集有效数据，杜绝预分配垃圾 ───────────
+            # ── 核心解析：使用 List 收集有效转换，杜绝内存垃圾 ────────────
             parts = line.split()
             if section == _SEC_BALL:
-                # 至少 ID(1), X(2), Y(3), R(4), Group(5)
+                # 索引核对：[2]=X, [3]=Y, [4]=Rad, [5]=Color
                 if len(parts) < 6:
                     continue
                 try:
-                    p_id   = int(parts[1])
-                    x_val  = float(parts[2].lower())
-                    y_val  = float(parts[3].lower())
-                    r_val  = float(parts[4].lower())
-                    grp    = str(parts[5])
-                    
-                    # 分组过滤
-                    if target_group.upper() != 'ALL' and grp != target_group:
+                    pid = int(parts[1])
+                    xv  = float(parts[2].lower())
+                    yv  = float(parts[3].lower())
+                    rv  = float(parts[4].lower())
+                    clr = str(parts[5])
+
+                    # 基础坐标过滤（超出实验舱范围 20000 的视为解析错误/垃圾）
+                    if abs(xv) > 20000 or abs(yv) > 20000:
                         continue
-                        
-                    p_ids.append(p_id)
-                    p_x.append(x_val)
-                    p_y.append(y_val)
-                    p_radii.append(r_val)
-                    p_colors.append(grp)
+
+                    if target_group.upper() != 'ALL' and clr != target_group:
+                        continue
+
+                    p_ids.append(pid)
+                    p_x.append(xv)
+                    p_y.append(yv)
+                    p_radii.append(rv)
+                    p_colors.append(clr)
                 except (ValueError, IndexError):
                     continue
 
             elif section == _SEC_BOND:
-                # 至少 ID1(0), ID2(1)
+                # 索引核对：[0]=ID1, [1]=ID2
                 if len(parts) < 2:
                     continue
                 try:
-                    id1 = int(parts[0])
-                    id2 = int(parts[1])
+                    id1, id2 = int(parts[0]), int(parts[1])
                     b_pairs.append((id1, id2))
                 except (ValueError, IndexError):
                     continue
