@@ -4,3 +4,4 @@ core/__pycache__/calculator.cpython-311.pyc
 core/__pycache__/parser.cpython-311.pyc
 visualizer/__pycache__/__init__.cpython-311.pyc
 visualizer/__pycache__/selection_view.cpython-311.pyc
+visualizer/__pycache__/playback_view.cpython-311.pyc
