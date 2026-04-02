@@ -37,9 +37,11 @@ class BaselineData:
 
 @dataclass
 class ParsedTimestep:
-    """时间步解析数据。"""
+    """时间步解析数据，包含变形后的颗粒位置。"""
     timestep: int
-    bond_pairs: np.ndarray          # 存活的粘结对
+    bond_pairs: np.ndarray          # 存活的粘结对 (M, 2)
+    particle_xy: np.ndarray         # 当前步变形后的坐标 (N, 2)
+    particle_radii: np.ndarray      # 对应步的半径 (N,)
 
 
 def scan_directory(data_dir: str) -> tuple[str, list[tuple[int, str]]]:
@@ -140,17 +142,24 @@ def parse_baseline(file_path: str, target_group: str = 'ALL') -> BaselineData:
     )
 
 
-def parse_timestep(file_path: str, timestep: int) -> ParsedTimestep:
-    """批量解析某一步粘结。"""
-    _, _, _, _, _, b = _parse_file(file_path, 'ALL', False)
-    return ParsedTimestep(timestep=timestep, bond_pairs=np.array(b, dtype=np.int64))
+def parse_timestep(file_path: str, timestep: int, target_group: str = 'ALL') -> ParsedTimestep:
+    """批量解析某一步粘结及颗粒变形状态。"""
+    # 过程文件现在必须解析颗粒，以体现受压后的鼓胀位移
+    p_ids, p_x, p_y, r, _, b = _parse_file(file_path, target_group, True)
+    
+    return ParsedTimestep(
+        timestep=timestep,
+        bond_pairs=np.array(b, dtype=np.int64),
+        particle_xy=np.column_stack((p_x, p_y)).astype(np.float64),
+        particle_radii=np.array(r, dtype=np.float64)
+    )
 
 
-def parse_all_timesteps(data_dir: str, file_list: list[tuple[int, str]]) -> list[ParsedTimestep]:
-    """循环解析所有时间步。"""
+def parse_all_timesteps(data_dir: str, file_list: list[tuple[int, str]], target_group: str = 'ALL') -> list[ParsedTimestep]:
+    """循环解析所有时间步的位移与粘结状态。"""
     results = []
-    print(f"[解析] 正在批量加载 {len(file_list)} 个演化文件...")
+    print(f"[解析] 正在批量同步 {len(file_list)} 个变形时间步数据...")
     for ts, fn in file_list:
         fpath = os.path.join(data_dir, fn)
-        results.append(parse_timestep(fpath, ts))
+        results.append(parse_timestep(fpath, ts, target_group))
     return results

@@ -1,9 +1,9 @@
 """
-框选分析模块 — 可视化选区重构。
+框选分析模块 — 论文出版级渲染重构。
 
-修正版：
-1. 修复 QPointF | None 类型的布尔条件判定。
-2. 增加必要的类型提示，消除 IDE 警告。
+1. 全局白底主题。
+2. 开启物理尺寸渲染 (pxMode=False)，展现真实颗粒半径与鼓胀位移。
+3. 锁死坐标系限制，杜绝负值空间。
 """
 
 from __future__ import annotations
@@ -14,6 +14,10 @@ from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
 import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
+
+# ── 论文出版级全局主题配置 ───────────────────────────────
+pg.setConfigOption('background', 'w')  # 白底
+pg.setConfigOption('foreground', 'k')  # 黑字
 
 if TYPE_CHECKING:
     from core.parser import BaselineData, ParsedTimestep
@@ -29,17 +33,16 @@ class CustomViewBox(pg.ViewBox):
         # 初始化选区图形矩形
         self._rect = QtWidgets.QGraphicsRectItem(0, 0, 0, 0)
         
-        # 选区外观配置
-        pen = pg.mkPen(color='#F1C40F', width=2, style=QtCore.Qt.PenStyle.DashLine)
+        # 选区外观：亮橙色虚线 (在白底下更显眼)
+        pen = pg.mkPen(color='#E67E22', width=2, style=QtCore.Qt.PenStyle.DashLine)
         self._rect.setPen(pen)
-        self._rect.setBrush(pg.mkBrush(color=(241, 196, 15, 30)))
+        self._rect.setBrush(pg.mkBrush(color=(230, 126, 34, 40))) # 极淡的橙色
         self._rect.setZValue(1e9)
         self._rect.hide()
         self.addItem(self._rect)
         self._start: Optional[QtCore.QPointF] = None
 
     def mouseDragEvent(self, ev: Any, axis: Optional[Any] = None) -> None:
-        """覆写拖拽事件。"""
         if ev.button() == QtCore.Qt.MouseButton.LeftButton:
             ev.accept()
             pos: QtCore.QPointF = self.mapSceneToView(ev.pos())
@@ -71,12 +74,14 @@ class SelectionWindow(QtWidgets.QMainWindow):
     def __init__(self, baseline: BaselineData, current: ParsedTimestep, 
                  timestep: int, data_dir: str):
         super().__init__()
-        self.setWindowTitle(f'分析选区 - 时间步 {timestep}')
-        self.resize(1100, 850)
+        self.setWindowTitle(f'分析选区 - 时间步 {timestep} (物理变形展示)')
+        self.resize(1100, 950)
 
-        # 数据持久化
+        # 数据持久化 - 注意：绘图必须使用 current (当前步) 的坐标和半径
         self._p_ids: np.ndarray = baseline.particle_ids
-        self._p_xy:  np.ndarray = baseline.particle_xy
+        self._p_xy:  np.ndarray = current.particle_xy      # 真实变形位移
+        self._p_rad: np.ndarray = current.particle_radii   # 真实物理半径
+        
         self._b_ids: np.ndarray = baseline.bond_pairs
         self._c_ids: np.ndarray = current.bond_pairs
         
@@ -96,44 +101,58 @@ class SelectionWindow(QtWidgets.QMainWindow):
         self._vb: CustomViewBox = CustomViewBox()
         self._pw: pg.PlotWidget = pg.PlotWidget(viewBox=self._vb)
         self._pw.setAspectLocked(True)
-        self._pw.setBackground('#0D1117') 
-        self._pw.showGrid(x=True, y=True, alpha=0.1)
+        # 开启工程网格
+        self._pw.showGrid(x=True, y=True, alpha=0.3)
+        
+        # ── 重点：锁死物理坐标系边界 ───────────────────────────
+        # 限制范围 [0, 9000] x [0, 15000]，剔除负数空间
+        self._pw.setLimits(xMin=0, xMax=9000, yMin=0, yMax=15000)
+        self._pw.setRange(xRange=[0, 9000], yRange=[0, 15000], padding=0.05)
+        
         lay.addWidget(self._pw)
 
-        # 1. 主层：绘制灰色颗粒本体背景
+        # 1. 主层：绘制物理尺寸颗粒 (反映鼓胀位移)
+        # pxMode=False 确保 size 代表物理坐标直径
         self._scatter: pg.ScatterPlotItem = pg.ScatterPlotItem(
-            pos=self._p_xy, size=3, brush='#30363D', pen=None, hoverable=False
+            x=self._p_xy[:, 0],
+            y=self._p_xy[:, 1],
+            size=self._p_rad * 2,    # 半径 -> 直径
+            pxMode=False,            # 关键：开启物理尺度模式
+            brush=pg.mkBrush(180, 180, 180, 255), # 经典论文灰
+            pen=pg.mkPen(color='k', width=0.5),    # 极细黑边提升质感
+            hoverable=False
         )
         self._pw.addItem(self._scatter)
 
-        # 2. 高亮层：映射选中区域
+        # 2. 高亮层：选中区域也遵循物理尺寸
         self._high: pg.ScatterPlotItem = pg.ScatterPlotItem(
-            size=5, brush='#238636', pen=pg.mkPen(color='#3FB950', width=1)
+            pxMode=False,
+            brush='#27AE60',         # 嫩绿色高亮
+            pen=pg.mkPen(color='k', width=0.5)
         )
         self._pw.addItem(self._high)
 
-        # 状态统计栏
+        # 底部状态栏
         panel = QtWidgets.QFrame()
+        panel.setStyleSheet('background: #F2F2F2; border-top: 1px solid #DCDCDC;')
         panel_lay = QtWidgets.QHBoxLayout(panel)
-        self._info: QtWidgets.QLabel = QtWidgets.QLabel('等待划定区域...')
-        self._info.setStyleSheet('font-family: Arial; font-size: 13px; color: #C9D1D9;')
+        self._info: QtWidgets.QLabel = QtWidgets.QLabel('模式：框选分析 | 对焦范围：0-9000, 0-15000')
+        self._info.setStyleSheet('font-family: Consolas; font-size: 13px; color: #333;')
         panel_lay.addWidget(self._info)
         panel_lay.addStretch()
 
-        self._btn: QtWidgets.QPushButton = QtWidgets.QPushButton('导出分析结果')
+        self._btn: QtWidgets.QPushButton = QtWidgets.QPushButton('导出分析 CSV')
         self._btn.setEnabled(False)
         self._btn.setStyleSheet(
-            'QPushButton { background: #238636; color: white; padding: 6px 12px; border-radius: 4px; font-weight: bold; } '
-            'QPushButton:disabled { background: #21262D; color: #484F58; }'
+            'QPushButton { background: #2980B9; color: white; padding: 6px 15px; border-radius: 4px; border: none; } '
+            'QPushButton:hover { background: #3498DB; }'
+            'QPushButton:disabled { background: #BDC3C7; }'
         )
         self._btn.clicked.connect(self._on_export)
         panel_lay.addWidget(self._btn)
         lay.addWidget(panel)
 
         self._vb.sig_selection.connect(self._on_selection)
-        
-        # 强制视野对焦 (适配 9000x15000 区域)
-        self._pw.getViewBox().setRange(xRange=(0, 9000), yRange=(0, 15000), padding=0)
 
     def _on_selection(self, rect: Tuple[float, float, float, float]) -> None:
         """核心选区分析算法。"""
@@ -144,48 +163,55 @@ class SelectionWindow(QtWidgets.QMainWindow):
         num_p = len(idxs)
 
         if num_p == 0:
-            self._info.setText('选区内无有效数据点。')
+            self._info.setText('区域内无物理颗粒。')
             self._high.setData(pos=np.empty((0, 2)))
             self._btn.setEnabled(False)
             return
 
-        # 映射 ID 集合进行后台交叉查询
+        # 获取 ID 集合查粘结
         sel_ids = self._p_ids[idxs]
         id_set = set(sel_ids.tolist())
 
         n_base = count_internal_bonds(self._b_ids, id_set)
         n_curr = count_internal_bonds(self._c_ids, id_set)
-        n_broke = n_base - n_curr
-        rate = n_broke / n_base if n_base > 0 else 0.0
+        broke = n_base - n_curr
+        rate = broke / n_base if n_base > 0 else 0.0
 
-        # UI 更新回显
-        self._high.setData(pos=self._p_xy[idxs])
-        self._info.setText(f'已选颗粒: {num_p} | 区域粘结峰值: {n_base} | 破坏: {n_broke} | 损伤率: {rate:.4%}')
+        # UI 高亮 (保持物理尺寸)
+        self._high.setData(
+            x=self._p_xy[idxs, 0],
+            y=self._p_xy[idxs, 1],
+            size=self._p_rad[idxs] * 2
+        )
+        msg = f'选中: {num_p} | 基准粘结: {n_base} | 断裂: {broke} | 局部损伤: {rate:.4%}'
+        self._info.setText(msg)
+        self._info.setStyleSheet('font-family: Consolas; font-size: 13px; font-weight: bold; color: #E67E22;')
         
         self._selection_cache = {
             'timestep': self._timestep, 'rect': rect, 'n_parts': num_p,
-            'ids': sel_ids, 'n_base': n_base, 'n_broken': n_broke, 'damage': rate
+            'ids': sel_ids, 'n_base': n_base, 'n_broken': broke, 'damage': rate
         }
         self._btn.setEnabled(True)
 
     def _on_export(self) -> None:
-        """结果导出为 CSV。"""
         if self._selection_cache is None: return
         c = self._selection_cache
-        fp = os.path.join(self._data_dir, f'selection_step_{self._timestep}.csv')
+        fp = os.path.join(self._data_dir, f'dmg_analysis_step_{self._timestep}.csv')
         
         import csv
         with open(fp, 'w', newline='', encoding='utf-8-sig') as f:
             writer = csv.writer(f)
-            writer.writerow(['ZDEM Analysis Selection Report'])
+            writer.writerow(['ZDEM Region Analysis Report'])
             writer.writerow(['Step', c['timestep']])
-            writer.writerow(['BaseP', c['n_parts']])
-            writer.writerow(['BaseB', c['n_base']])
-            writer.writerow(['BrokenB', c['n_broken']])
-            writer.writerow(['DmgR', f"{c['damage']:.6f}"])
+            writer.writerow(['X_Range', f"{c['rect'][0]:.2f} - {c['rect'][2]:.2f}"])
+            writer.writerow(['Y_Range', f"{c['rect'][1]:.2f} - {c['rect'][3]:.2f}"])
+            writer.writerow(['Particles', c['n_parts']])
+            writer.writerow(['BaseBonds', c['n_base']])
+            writer.writerow(['BrokenBonds', c['n_broken']])
+            writer.writerow(['DamageRate', f"{c['damage']:.6f}"])
             writer.writerow([])
-            writer.writerow(['Particle IDs'])
+            writer.writerow(['Particle IDs List'])
             for pid in c['ids']:
                 writer.writerow([pid])
         
-        QtWidgets.QMessageBox.information(self, '导出成功', f'报告已生成：\n{fp}')
+        QtWidgets.QMessageBox.information(self, '导出成功', f'分析报告已保存：\n{os.path.basename(fp)}')

@@ -75,10 +75,10 @@ def _run_mode1(data_dir: str, target_group: str,
         print(f'时间步 {timestep} 未找到。')
         return
 
-    # 初始化 Baseline
+    # 初始化 Baseline (用于粘结拓扑对照)
     baseline = parse_baseline(os.path.join(data_dir, base_fn), target_group)
-    # 初始化当前时间步数据
-    current = parse_timestep(os.path.join(data_dir, ts_map[timestep]), timestep)
+    # 初始化当前时间步数据 (包含真实的位移变形坐标与半径)
+    current = parse_timestep(os.path.join(data_dir, ts_map[timestep]), timestep, target_group)
 
     # 加载 GUI
     try:
