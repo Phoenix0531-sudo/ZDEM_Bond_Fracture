@@ -1,9 +1,9 @@
 """
-框选分析交互窗口 (形态锁定专业版)。
+框选分析交互窗口 (API 兼容与形态锁定版)。
 
-1. 竖向比例锁定：根据 9000x15000 试样比例，固定窗口为 600x1000 的竖长形态。
-2. 物理边界限位：严格 setLimits 防止漂移，配合 autoRange 立即对焦。
-3. 极致纯净：无网格、白底、抗锯齿。
+1. 修复崩溃：修正 ROI 锁定逻辑，使用正确的 resizable/translatable 属性字段。
+2. 竖向比例锁定：固定窗口为 650x1000 专业竖长形态。
+3. 物理限位：严格 setLimits 防止漂移，配合 autoRange 立即对焦。
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 # ── 全局白底配置 ───────────────────────────────────────
 pg.setConfigOption('background', 'w')
 pg.setConfigOption('foreground', 'k')
-pg.setConfigOption('antialias', True)
+pg.setOption('antialias', True) # 修正：pg.setOption 才是正确调用或 pg.setConfigOption('antialias', True)
 
 if TYPE_CHECKING:
     from core.parser import BaselineData, ParsedTimestep
@@ -87,8 +87,7 @@ class SelectionWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.setWindowTitle(f'ZDEM 分析器 [{timestep}]')
         
-        # ── 重点：固定为符合 9:15 比例的竖长窗口 ──────────────────
-        # 加上底部操作面板的高度，设定为 650 x 1000
+        # 固定窗口尺寸
         self.setFixedSize(650, 1000)
 
         self._p_ids = current.particle_ids
@@ -118,24 +117,24 @@ class SelectionWindow(QtWidgets.QMainWindow):
         self._pw.showGrid(x=False, y=False)
         self._pw.setMouseEnabled(x=True, y=True)
         
-        # 严格限位保护
+        # 严密限位
         self._pw.setLimits(xMin=-500, xMax=9500, yMin=-500, yMax=15500)
         lay.addWidget(self._pw)
 
-        # 参考边框
+        # 实验舱外框线
         self._pw.plot([0, 9000, 9000, 0, 0], [0, 0, 15000, 15000, 0], 
                       pen=pg.mkPen('k', width=1.8))
 
-        # 颗粒层
+        # 颗粒展示层
         self._scatter = pg.ScatterPlotItem(
             x=self._p_xy[:, 0], y=self._p_xy[:, 1], size=self._p_rad * 2,
             pxMode=False, brush=self._default_brush, pen=pg.mkPen('k', width=0.5)
         )
         self._pw.addItem(self._scatter)
 
-        # 控制面板
+        # 交互面板
         panel = QtWidgets.QFrame()
-        panel.setFixedHeight(120) # 固定高度面板
+        panel.setFixedHeight(120)
         panel.setStyleSheet('background: #FFFFFF; border-top: 1px solid #DDDDDD;')
         p_lay = QtWidgets.QVBoxLayout(panel)
         
@@ -147,7 +146,7 @@ class SelectionWindow(QtWidgets.QMainWindow):
         row1.addStretch()
         p_lay.addLayout(row1)
 
-        self._info = QtWidgets.QLabel('模式：物理形态分析 | 请左键划框。')
+        self._info = QtWidgets.QLabel('操作说明：左键拖拽可创建选区')
         self._info.setWordWrap(True)
         self._info.setStyleSheet('font-family: Arial; font-size: 12px; color: #7F8C8D;')
         p_lay.addWidget(self._info)
@@ -186,11 +185,13 @@ class SelectionWindow(QtWidgets.QMainWindow):
             self._roi.setSize(size)
 
     def _on_pin_state_changed(self) -> None:
+        """核心修复：通过直接设置 resizable/translatable 属性来锁定 ROI。"""
         locked = self._pin_box.isChecked()
         self._vb.set_pined(locked)
         if self._roi:
-            self._roi.setResizable(not locked)
-            self._roi.setTranslatable(not locked)
+            # 修正：pyqtgraph.ROI 只有属性，没有 setXx 方法
+            self._roi.resizable = not locked
+            self._roi.translatable = not locked
             self._roi.setPen(pg.mkPen('#7F8C8D', width=4) if locked else pg.mkPen('#E67E22', width=3))
 
     def _on_roi_update(self) -> None:
@@ -213,7 +214,7 @@ class SelectionWindow(QtWidgets.QMainWindow):
         self._scatter.setBrush(brushes)
 
         if n_p == 0:
-            self._info.setText('区域内无物理颗粒。')
+            self._info.setText('区域内无物理颗粒点。')
             self._btn.setEnabled(False)
             return
 
@@ -240,11 +241,11 @@ class SelectionWindow(QtWidgets.QMainWindow):
         import csv
         with open(fp, 'w', newline='', encoding='utf-8-sig') as f:
             writer = csv.writer(f)
-            writer.writerow(['ZDEM Analysis Result'])
+            writer.writerow(['ZDEM Analysis Report (Region)'])
             writer.writerow(['Step', c['timestep']])
             writer.writerow(['Damage', f"{c['damage']:.6%}"])
-            writer.writerow(['Active IDs (Members)'])
+            writer.writerow(['Member IDs'])
             for pid in c['ids']:
                 writer.writerow([pid])
         
-        QtWidgets.QMessageBox.information(self, '成功', f"报告已就绪：\n{os.path.basename(fp)}")
+        QtWidgets.QMessageBox.information(self, '成功', f"报告保存成功。")
