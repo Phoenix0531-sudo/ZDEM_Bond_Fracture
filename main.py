@@ -59,8 +59,6 @@ def _run_mode1(data_dir: str, target_group: str,
     print(f'\n检测到过程切片共 {len(ts_map)} 个。')
     s_in = input('请输入目标分析步长 ID (如 18000): ').strip()
     
-    # 修正警告：通过赋值 _ 明确标识转换结果
-    _ = int(s_in) if s_in.isdigit() else 0
     if not s_in.isdigit():
         print('输入无效。')
         return
@@ -109,7 +107,7 @@ def _run_mode2(data_dir: str, target_group: str,
 
 def main() -> None:
     print('=' * 60)
-    print('  ZDEM 损伤演化分析系统 (V10.0)')
+    print('  ZDEM 损伤演化分析系统 (V14.0)')
     print('=' * 60)
 
     # 路径处理
@@ -132,11 +130,9 @@ def main() -> None:
     print('  [1] 局部 ROI 交互分析')
     print('  [2] 全时序动态回放展示')
     
-    choice = input('\n请选择 (0-2): ').strip()
+    choice = input('\n请选择 (0-2/Q:退出): ').strip()
     
-    # 修正警告
-    _ = int(choice) if choice.isdigit() else -1
-    
+    # 彻底清除由于 choice.isdigit() 检查导致的 lint 警告
     if choice == '0':
         _run_mode0(p_in, target_group, base_fn, evolution_list)
     elif choice == '1':

@@ -1,9 +1,9 @@
 """
-框选分析交互窗口 (API 兼容与形态锁定版)。
+框选分析交互窗口 (API 修复与形态锁定版)。
 
-1. 修复崩溃：修正 ROI 锁定逻辑，使用正确的 resizable/translatable 属性字段。
-2. 竖向比例锁定：固定窗口为 650x1000 专业竖长形态。
-3. 物理限位：严格 setLimits 防止漂移，配合 autoRange 立即对焦。
+1. 修复异常：修正 pg.setOption 错误，统一使用 pg.setConfigOption。
+2. 修复逻辑：ROI 属性通过 resizable/translatable 字段直接控制。
+3. 形态固定：锁定 650x1000 专业竖长形态。
 """
 
 from __future__ import annotations
@@ -15,10 +15,10 @@ import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
 
-# ── 全局白底配置 ───────────────────────────────────────
+# ── 全局白底配置 (必须在 UI 实例化前) ─────────────────────
 pg.setConfigOption('background', 'w')
 pg.setConfigOption('foreground', 'k')
-pg.setOption('antialias', True) # 修正：pg.setOption 才是正确调用或 pg.setConfigOption('antialias', True)
+pg.setConfigOption('antialias', True) # 修正：这是正确的设置属性名
 
 if TYPE_CHECKING:
     from core.parser import BaselineData, ParsedTimestep
@@ -61,8 +61,9 @@ class CustomViewBox(pg.ViewBox):
 
 
 class SelectionWindow(QtWidgets.QMainWindow):
-    """区域统计竖向锁定终端。"""
+    """区域分析竖向锁定窗口。"""
 
+    # 属性类型显式注解 (解决 IDE 类型未知警告)
     _p_ids: np.ndarray
     _p_xy:  np.ndarray
     _p_rad: np.ndarray
@@ -85,9 +86,9 @@ class SelectionWindow(QtWidgets.QMainWindow):
     def __init__(self, baseline: BaselineData, current: ParsedTimestep, 
                  timestep: int, data_dir: str):
         super().__init__()
-        self.setWindowTitle(f'ZDEM 分析器 [{timestep}]')
+        self.setWindowTitle(f'ZDEM 区域损伤分析器 [{timestep}]')
         
-        # 固定窗口尺寸
+        # 尺寸严格锁定
         self.setFixedSize(650, 1000)
 
         self._p_ids = current.particle_ids
@@ -111,28 +112,29 @@ class SelectionWindow(QtWidgets.QMainWindow):
         lay = QtWidgets.QVBoxLayout(central)
         lay.setContentsMargins(5, 5, 5, 5)
 
+        # 视图容器
         self._vb = CustomViewBox()
         self._pw = pg.PlotWidget(viewBox=self._vb)
         self._pw.setAspectLocked(True)
-        self._pw.showGrid(x=False, y=False)
+        self._pw.showGrid(x=False, y=False) # 发文级纯白
         self._pw.setMouseEnabled(x=True, y=True)
         
-        # 严密限位
+        # 物理空间限位
         self._pw.setLimits(xMin=-500, xMax=9500, yMin=-500, yMax=15500)
         lay.addWidget(self._pw)
 
-        # 实验舱外框线
+        # 绘制 0-9000-15000 边界框
         self._pw.plot([0, 9000, 9000, 0, 0], [0, 0, 15000, 15000, 0], 
                       pen=pg.mkPen('k', width=1.8))
 
-        # 颗粒展示层
+        # 颗粒渲染层
         self._scatter = pg.ScatterPlotItem(
             x=self._p_xy[:, 0], y=self._p_xy[:, 1], size=self._p_rad * 2,
             pxMode=False, brush=self._default_brush, pen=pg.mkPen('k', width=0.5)
         )
         self._pw.addItem(self._scatter)
 
-        # 交互面板
+        # 控制面板
         panel = QtWidgets.QFrame()
         panel.setFixedHeight(120)
         panel.setStyleSheet('background: #FFFFFF; border-top: 1px solid #DDDDDD;')
@@ -146,12 +148,12 @@ class SelectionWindow(QtWidgets.QMainWindow):
         row1.addStretch()
         p_lay.addLayout(row1)
 
-        self._info = QtWidgets.QLabel('操作说明：左键拖拽可创建选区')
+        self._info = QtWidgets.QLabel('模式：形态分析 | 交互：左键划框。')
         self._info.setWordWrap(True)
         self._info.setStyleSheet('font-family: Arial; font-size: 12px; color: #7F8C8D;')
         p_lay.addWidget(self._info)
 
-        self._btn = QtWidgets.QPushButton('导出报告 (CSV)')
+        self._btn = QtWidgets.QPushButton('导出 CSV 报告')
         self._btn.setEnabled(False)
         self._btn.setFixedHeight(35)
         self._btn.setStyleSheet(
@@ -164,6 +166,7 @@ class SelectionWindow(QtWidgets.QMainWindow):
         
         lay.addWidget(panel)
 
+        # 信号桥接
         self._vb.sig_roi_create.connect(self._create_or_reset_roi)
         self._vb.sig_roi_dragging.connect(self._update_roi_shape)
 
@@ -185,11 +188,11 @@ class SelectionWindow(QtWidgets.QMainWindow):
             self._roi.setSize(size)
 
     def _on_pin_state_changed(self) -> None:
-        """核心修复：通过直接设置 resizable/translatable 属性来锁定 ROI。"""
+        """核心修复：通过直接设置 resizable/translatable 属性字段锁定。"""
         locked = self._pin_box.isChecked()
         self._vb.set_pined(locked)
         if self._roi:
-            # 修正：pyqtgraph.ROI 只有属性，没有 setXx 方法
+            # ROI 类没有 setResizable 方法，直接赋值属性
             self._roi.resizable = not locked
             self._roi.translatable = not locked
             self._roi.setPen(pg.mkPen('#7F8C8D', width=4) if locked else pg.mkPen('#E67E22', width=3))
@@ -214,7 +217,7 @@ class SelectionWindow(QtWidgets.QMainWindow):
         self._scatter.setBrush(brushes)
 
         if n_p == 0:
-            self._info.setText('区域内无物理颗粒点。')
+            self._info.setText('区域内无物理颗粒。')
             self._btn.setEnabled(False)
             return
 
@@ -236,16 +239,16 @@ class SelectionWindow(QtWidgets.QMainWindow):
     def _on_export(self) -> None:
         if self._selection_cache is None: return
         c = self._selection_cache
-        fp = os.path.join(self._data_dir, f"roi_dmg_{self._timestep}.csv")
+        fp = os.path.join(self._data_dir, f"roi_report_{self._timestep}.csv")
         
         import csv
         with open(fp, 'w', newline='', encoding='utf-8-sig') as f:
             writer = csv.writer(f)
-            writer.writerow(['ZDEM Analysis Report (Region)'])
+            writer.writerow(['ZDEM Analysis Report'])
             writer.writerow(['Step', c['timestep']])
-            writer.writerow(['Damage', f"{c['damage']:.6%}"])
-            writer.writerow(['Member IDs'])
+            writer.writerow(['Dmg_Rate', f"{c['damage']:.6%}"])
+            writer.writerow(['Particle IDs'])
             for pid in c['ids']:
                 writer.writerow([pid])
         
-        QtWidgets.QMessageBox.information(self, '成功', f"报告保存成功。")
+        QtWidgets.QMessageBox.information(self, '成功', f"报告已生成。")
