@@ -1,10 +1,11 @@
 """
-框选分析交互窗口 (极致交互解放版)。
+框选分析交互窗口 (终极打磨版)。
 
-1. 移除限制：不再使用 setLimits 锁死视野，支持无限缩放与平移。
-2. 自动量程：加载数据后调用 autoRange()，自动居中并适配白底留白。
-3. 动态 ROI：启动时自动在试样质心处生成 2000x2000 框，杜绝座标写死。
-4. 开启交互：显式开启 setMouseEnabled 权限。
+核心更新：
+1. 实验舱参考线：在画布上绘制 9000x15000 黑色物理边界框。
+2. 自由创建 ROI：支持鼠标左键在背景处随意拖拽以实时生成新的 RectROI。
+3. 📍 选区锁定：新增功能复选框，勾选后禁止移动与缩放 ROI。
+4. 论文级反馈：自动 Range 全貌、自适应白底留白。
 """
 
 from __future__ import annotations
@@ -14,9 +15,9 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 import pyqtgraph as pg
-from pyqtgraph.Qt import QtWidgets
+from pyqtgraph.Qt import QtCore, QtWidgets
 
-# ── 全局白底论文主题配置 ───────────────────────────────
+# ── 全局白底配置 ───────────────────────────────────────
 pg.setConfigOption('background', 'w')
 pg.setConfigOption('foreground', 'k')
 pg.setConfigOption('antialias', True)
@@ -25,8 +26,50 @@ if TYPE_CHECKING:
     from core.parser import BaselineData, ParsedTimestep
 
 
+class CustomViewBox(pg.ViewBox):
+    """支持手动“拉出”ROI 选区的交互视图容器。"""
+    
+    # 定义开始创建 ROI 的信号 (pos, size)
+    sig_roi_create: QtCore.Signal = QtCore.Signal(object, object)
+    # 定义正在拉动 ROI 的信号 (pos, size)
+    sig_roi_dragging: QtCore.Signal = QtCore.Signal(object, object)
+
+    def __init__(self, parent: Optional[QtWidgets.QGraphicsItem] = None, **kwargs: Any):
+        super().__init__(parent=parent, **kwargs)
+        self._is_pined = False
+
+    def set_pined(self, pined: bool) -> None:
+        self._is_pined = pined
+
+    def mouseDragEvent(self, ev: Any, axis: Optional[Any] = None) -> None:
+        # 如果已锁定选区或不是左键，则执行默认平移操作
+        if self._is_pined or ev.button() != QtCore.Qt.MouseButton.LeftButton:
+            super().mouseDragEvent(ev, axis)
+            return
+
+        ev.accept()
+        # 坐标转换：屏幕座标 -> 内部图层座标
+        pos: QtCore.QPointF = self.mapSceneToView(ev.pos())
+        start: QtCore.QPointF = self.mapSceneToView(ev.buttonDownPos())
+
+        # 计算生成的矩形几何信息
+        x0, y0 = start.x(), start.y()
+        x1, y1 = pos.x(), pos.y()
+        
+        # 确保宽高为正 (处理反向拖拽)
+        xmin, ymin = min(x0, x1), min(y0, y1)
+        w, h = abs(x1 - x0), abs(y1 - y0)
+
+        if ev.isStart():
+            self.sig_roi_create.emit((xmin, ymin), (w, h))
+        elif ev.isFinish():
+            pass # 拖拽完成
+        else:
+            self.sig_roi_dragging.emit((xmin, ymin), (w, h))
+
+
 class SelectionWindow(QtWidgets.QMainWindow):
-    """区域分析窗口 — 极致交互版。"""
+    """区域统计终极交互窗口。"""
 
     # 属性显示注解
     _p_ids: np.ndarray
@@ -37,20 +80,21 @@ class SelectionWindow(QtWidgets.QMainWindow):
     _data_dir: str
     _timestep: int
     _selection_cache: Optional[dict[str, Any]]
-    
     _default_brush: Any
     _highlight_brush: Any
     
+    _vb: CustomViewBox
     _pw: pg.PlotWidget
     _scatter: pg.ScatterPlotItem
-    _roi: pg.RectROI
+    _roi: Optional[pg.RectROI] = None
     _info: QtWidgets.QLabel
     _btn: QtWidgets.QPushButton
+    _pin_box: QtWidgets.QCheckBox
 
     def __init__(self, baseline: BaselineData, current: ParsedTimestep, 
                  timestep: int, data_dir: str):
         super().__init__()
-        self.setWindowTitle(f'框选分析控制台 — [时间步 {timestep} 物理形态]')
+        self.setWindowTitle(f'分析终端 — [时间步 {timestep} 实时受压位移]')
         self.resize(1100, 950)
 
         # 1. 数据对齐
@@ -64,7 +108,7 @@ class SelectionWindow(QtWidgets.QMainWindow):
         self._timestep = timestep
         self._selection_cache = None
 
-        # 2. 样式常量
+        # 2. 画刷配置
         self._default_brush = pg.mkBrush(200, 200, 200, 255)
         self._highlight_brush = pg.mkBrush(39, 174, 96, 255)
 
@@ -76,130 +120,152 @@ class SelectionWindow(QtWidgets.QMainWindow):
         lay = QtWidgets.QVBoxLayout(central)
         lay.setContentsMargins(10, 10, 10, 10)
 
-        # ── 3. 视图交互解放 ───────────────────────────────
-        self._pw = pg.PlotWidget()
-        self._pw.setAspectLocked(True) # 保持物理比例，防止拉伸变形
-        self._pw.showGrid(x=True, y=True, alpha=0.2)
-        
-        # 显式允许所有轴由鼠标控制缩放与平移
+        # ── 3. 核心绘图区：支持手动拉框 ────────────────────
+        self._vb = CustomViewBox()
+        self._pw = pg.PlotWidget(viewBox=self._vb)
+        self._pw.setAspectLocked(True)
+        self._pw.showGrid(x=True, y=True, alpha=0.15)
         self._pw.setMouseEnabled(x=True, y=True)
         lay.addWidget(self._pw)
 
-        # 4. 物理颗粒层
+        # 绘制实验舱物理边界参考线 (0,0) -> (9000, 15000)
+        # 用 pg.PlotDataItem 画空心框线
+        boundary_x = [0, 9000, 9000, 0, 0]
+        boundary_y = [0, 0, 15000, 15000, 0]
+        self._pw.plot(boundary_x, boundary_y, pen=pg.mkPen('k', width=1.5))
+
+        # 4. 主颗粒图层
         self._scatter = pg.ScatterPlotItem(
-            x=self._p_xy[:, 0],
-            y=self._p_xy[:, 1],
-            size=self._p_rad * 2,
-            pxMode=False,
-            brush=self._default_brush,
-            pen=pg.mkPen(color='k', width=0.5),
-            hoverable=False
+            x=self._p_xy[:, 0], y=self._p_xy[:, 1], size=self._p_rad * 2,
+            pxMode=False, brush=self._default_brush, pen=pg.mkPen('k', width=0.5)
         )
         self._pw.addItem(self._scatter)
 
-        # ── 5. 动态计算试样质心以生成 ROI ───────────────────
-        if len(self._p_xy) > 0:
-            # 获取包络框中心
-            x_min, x_max = self._p_xy[:, 0].min(), self._p_xy[:, 0].max()
-            y_min, y_max = self._p_xy[:, 1].min(), self._p_xy[:, 1].max()
-            cx, cy = (x_min + x_max) / 2, (y_min + y_max) / 2
-            
-            roi_w, roi_h = 2000, 2000
-            self._roi = pg.RectROI([cx - roi_w/2, cy - roi_h/2], [roi_w, roi_h], 
-                                    pen=pg.mkPen('#E67E22', width=3))
-        else:
-            self._roi = pg.RectROI([0, 0], [2000, 2000], pen=pg.mkPen('#E67E22', width=3))
-            
-        self._roi.addScaleHandle([1, 1], [0, 0])
-        self._roi.addScaleHandle([0, 0], [1, 1])
-        self._pw.addItem(self._roi)
-
-        # 6. 交互信号联动
-        self._roi.sigRegionChangeFinished.connect(self._on_roi_update)
-
-        # 7. 辅助功能栏
+        # 5. 交互控制面板 (带锁定功能)
         panel = QtWidgets.QFrame()
-        panel.setStyleSheet('background: #FFFFFF; border-top: 1px solid #EEEEEE;')
+        panel.setStyleSheet('background: #FAFAFA; border-top: 1px solid #E0E0E0;')
         panel_lay = QtWidgets.QHBoxLayout(panel)
-        self._info = QtWidgets.QLabel('视野：全域已激活 | 留白：自适应 | 交互：滚轮缩放/右键拖拽')
-        self._info.setStyleSheet('font-family: Arial; font-size: 13px; color: #555;')
+        
+        self._pin_box = QtWidgets.QCheckBox('📍 锁定选区')
+        self._pin_box.setStyleSheet('font-weight: bold; color: #333;')
+        self._pin_box.stateChanged.connect(self._on_pin_state_changed)
+        panel_lay.addWidget(self._pin_box)
+        
+        self._info = QtWidgets.QLabel('模式：自由选区 | 操作：左键拖拽创建选区，右键平移。')
+        self._info.setStyleSheet('font-family: Arial; font-size: 13px; color: #666; margin-left: 10px;')
         panel_lay.addWidget(self._info)
         panel_lay.addStretch()
 
-        self._btn = QtWidgets.QPushButton('生成分析报告')
+        self._btn = QtWidgets.QPushButton('生成局部报告')
         self._btn.setEnabled(False)
         self._btn.setStyleSheet(
-            'QPushButton { background: #2980B9; color: white; padding: 6px 18px; border-radius: 4px; font-weight: bold; border: none; }'
+            'QPushButton { background: #2980B9; color: white; padding: 6px 16px; border-radius: 4px; border: none; font-weight: bold; } '
             'QPushButton:hover { background: #3498DB; }'
-            'QPushButton:disabled { background: #E0E0E0; color: #9E9E9E; }'
+            'QPushButton:disabled { background: #DCDCDC; }'
         )
         self._btn.clicked.connect(self._on_export)
         panel_lay.addWidget(self._btn)
         lay.addWidget(panel)
 
-        # ── 8. 核心执行：自适应居中对焦 ────────────────────
-        # 移除任何 setLimits/setRange 后，由 autoRange 自动捕捉试样全貌
+        # ── 6. 交互信号桥接 ──────────────────────────
+        self._vb.sig_roi_create.connect(self._create_or_reset_roi)
+        self._vb.sig_roi_dragging.connect(self._update_roi_shape)
+
+        # 初始自动对焦 (让 9000x15000 完整入镜)
         self._pw.autoRange()
 
+    def _create_or_reset_roi(self, pos: list[float], size: list[float]) -> None:
+        """用户开始拖动时，重置或新建 ROI。"""
+        if self._roi:
+            self._pw.removeItem(self._roi)
+            self._roi = None
+        
+        self._roi = pg.RectROI(pos, size, pen=pg.mkPen('#E67E22', width=3))
+        self._roi.addScaleHandle([1, 1], [0, 0])
+        self._roi.addScaleHandle([0, 0], [1, 1])
+        self._roi.sigRegionChangeFinished.connect(self._on_roi_update)
+        self._pw.addItem(self._roi)
+        self._btn.setEnabled(False)
+
+    def _update_roi_shape(self, pos: list[float], size: list[float]) -> None:
+        """实时同步用户拖出的形状。"""
+        if self._roi:
+            self._roi.setPos(pos)
+            self._roi.setSize(size)
+
+    def _on_pin_state_changed(self) -> None:
+        """📍 选区锁定逻辑。"""
+        locked = self._pin_box.isChecked()
+        self._vb.set_pined(locked)
+        
+        if self._roi:
+            # 锁定后不可移动、不可缩放
+            self._roi.setResizable(not locked)
+            self._roi.setTranslatable(not locked)
+            
+            # 美化反馈：锁定后边框加深，取消后恢复亮橙
+            if locked:
+                self._roi.setPen(pg.mkPen('#7F8C8D', width=4)) # 固态灰色
+            else:
+                self._roi.setPen(pg.mkPen('#E67E22', width=3))
+
     def _on_roi_update(self) -> None:
-        """ROI 空间查询染色引擎。"""
+        """终极高亮染色逻辑：响应 ROI 位形变化。"""
+        if not self._roi: return
         from core.calculator import filter_particles_in_rect, count_internal_bonds
 
         p_pos = self._roi.pos()
-        p_size = self._roi.size()
-        rect = (float(p_pos[0]), float(p_pos[1]), 
-                float(p_pos[0] + p_size[0]), float(p_pos[1] + p_size[1]))
+        p_sz = self._roi.size()
+        # 兼容处理可能有负宽度的异常情况
+        x_min, x_max = min(p_pos[0], p_pos[0] + p_sz[0]), max(p_pos[0], p_pos[0] + p_sz[0])
+        y_min, y_max = min(p_pos[1], p_pos[1] + p_sz[1]), max(p_pos[1], p_pos[1] + p_sz[1])
+        rect = (x_min, y_min, x_max, y_max)
 
-        # 高性能 Numpy 过滤
         mask = filter_particles_in_rect(self._p_xy, rect)
         indices = np.where(mask)[0]
         n_p = len(indices)
 
-        # 染色切换 (动态画刷数组)
+        # 染色引擎
         brushes = np.array([self._default_brush] * len(self._p_xy), dtype=object)
         if n_p > 0:
             brushes[indices] = self._highlight_brush
         self._scatter.setBrush(brushes)
 
         if n_p == 0:
-            self._info.setText('视野内无匹配物理点颗粒。')
+            self._info.setText('区域内无物理颗粒。')
             self._btn.setEnabled(False)
             return
 
-        # 损伤统计结算
-        sel_ids = self._p_ids[indices]
-        id_set = set(sel_ids.tolist())
-
-        n_base = count_internal_bonds(self._b_ids, id_set)
-        n_curr = count_internal_bonds(self._c_ids, id_set)
+        # 损伤比计算
+        ids_set = set(self._p_ids[indices].tolist())
+        n_base = count_internal_bonds(self._b_ids, ids_set)
+        n_curr = count_internal_bonds(self._c_ids, ids_set)
         broke = n_base - n_curr
         rate = broke / n_base if n_base > 0 else 0.0
 
-        msg = f'选中: {n_p} | 区域基准粘结: {n_base} | 破坏: {broke} | 损伤率: {rate:.4%}'
-        self._info.setText(msg)
+        self._info.setText(f'选区颗粒: {n_p} | 区域基准粘结: {n_base} | 破坏: {broke} | 损伤率: {rate:.4%}')
         self._info.setStyleSheet('font-family: Arial; font-weight: bold; color: #E67E22;')
         
         self._selection_cache = {
-            'timestep': self._timestep, 'rect': rect, 'n_parts': n_p,
-            'ids': sel_ids, 'n_base': n_base, 'n_broken': broke, 'damage': rate
+            'timestep': self._timestep, 'rect': rect, 'ids': self._p_ids[indices],
+            'n_parts': n_p, 'n_base': n_base, 'n_broken': broke, 'damage': rate
         }
         self._btn.setEnabled(True)
 
     def _on_export(self) -> None:
         if self._selection_cache is None: return
         c = self._selection_cache
-        fn = f"report_step_{self._timestep}.csv"
-        fp = os.path.join(self._data_dir, fn)
+        fp = os.path.join(self._data_dir, f"dmg_selection_{self._timestep}.csv")
         
         import csv
         with open(fp, 'w', newline='', encoding='utf-8-sig') as f:
             writer = csv.writer(f)
-            writer.writerow(['ZDEM Analysis Report'])
+            writer.writerow(['ZDEM Region Analysis Report'])
             writer.writerow(['Step', c['timestep']])
-            writer.writerow(['Local_Damage', f"{c['damage']:.6%}"])
+            writer.writerow(['Damage_Rate', f"{c['damage']:.6%}"])
             writer.writerow([])
-            writer.writerow(['Active IDs'])
+            writer.writerow(['Member IDs'])
             for pid in c['ids']:
                 writer.writerow([pid])
         
-        QtWidgets.QMessageBox.information(self, '成功', f"报告已生成至当日工程目录：\n{fn}")
+        QtWidgets.QMessageBox.information(self, '成功', f"报告已就绪：\n{os.path.basename(fp)}")

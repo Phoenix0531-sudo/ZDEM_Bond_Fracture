@@ -1,10 +1,9 @@
 """
-ZDEM 数据解析模块 (重构加固版)。
+ZDEM 数据解析模块 (终极加固版)。
 
-1. 严谨状态机：识别并跳过 wall data... 和 wall contact data...。
-2. 变形位移支持：过程文件同步解析颗粒坐标与半径。
-3. 颗粒过滤：通过 color 属性自动剔除加载边界/外部墙体粒子。
-4. 语法现代化：全面采用 Python 3.9+ 类型提示。
+1. 强制墙体剔除：系统级拦截 color 为 1 和 5 的非样本颗粒 (加载板/墙体)。
+2. 变形位移同步：过程步全量解析，确保位移坐标真实。
+3. 精准过滤：基于第 6 列 color 属性，只保留 0 和 6 等样本核心组。
 """
 
 from __future__ import annotations
@@ -24,6 +23,10 @@ _SEC_NONE = 'NONE'
 _SEC_BALL = 'BALL'
 _SEC_BOND = 'BOND'
 _SEC_SKIP = 'SKIP'
+
+# ── 墙体/加载板颗粒黑名单 (由 color 索引标识) ────────────────
+# 1 和 5 常为 ZDEM 中的墙体粒子
+_WALL_COLORS = {'1', '5'}
 
 
 @dataclass
@@ -48,7 +51,7 @@ class ParsedTimestep:
 
 
 def scan_directory(data_dir: str) -> tuple[str, list[tuple[int, str]]]:
-    """扫描目录，识别最终基准文件 (_ini.dat) 和加载过程中的时间步。"""
+    """扫描目录，获取基准步与过程步列表。"""
     all_files = os.listdir(data_dir)
     ini_files = [f for f in all_files if f.endswith('_ini.dat') and f.startswith('all_')]
     if not ini_files: return "", []
@@ -72,7 +75,7 @@ def scan_directory(data_dir: str) -> tuple[str, list[tuple[int, str]]]:
 
 
 def _parse_file(file_path: str, target_group: str = 'ALL', need_particles: bool = True):
-    """底层解析引擎：严谨状态机切换，过滤无效区块。"""
+    """底层解析引擎：执行强力数据过滤与状态机。"""
     p_ids, p_x, p_y, p_radii, p_colors = [], [], [], [], []
     b_pairs = []
 
@@ -87,13 +90,14 @@ def _parse_file(file_path: str, target_group: str = 'ALL', need_particles: bool 
             line = raw_line.strip()
             if not line: continue
 
+            # ── 状态机切换：显式拦截 Wall 相关的区块 ──
             if '...' in line:
                 lower = line.lower()
                 if 'ball data' in lower:
                     section = _SEC_BALL if need_particles else _SEC_SKIP
                 elif 'bond data' in lower:
                     section = _SEC_BOND
-                elif 'wall' in lower:
+                elif 'wall' in lower: # 拦截 wall data 和 wall contact data
                     section = _SEC_SKIP
                 else:
                     section = _SEC_SKIP
@@ -102,25 +106,33 @@ def _parse_file(file_path: str, target_group: str = 'ALL', need_particles: bool 
             if not line[0].isdigit(): continue
             if section == _SEC_SKIP or section == _SEC_NONE: continue
 
+            # ── 数据行解析 ──
             parts = line.split()
             if section == _SEC_BALL:
-                # index(0) id(1) x(2) y(3) rad(4) color(5)
+                # 对应数据列：index(0) id(1) x(2) y(3) rad(4) color(5)
                 if len(parts) < 6: continue
                 try:
-                    pid = int(parts[1])
-                    xv, yv = float(parts[2].lower()), float(parts[3].lower())
-                    rv, clr = float(parts[4].lower()), str(parts[5])
+                    clr = str(parts[5])
+                    # 1. 强制墙体剔除：黑名单拦截 (1/5)
+                    if clr in _WALL_COLORS:
+                        continue
+                    
+                    # 2. 目标组别过滤 (如果用户指定了 color)
+                    if t_group != 'ALL' and clr != target_group:
+                        continue
 
-                    # 坐标过滤垃圾点
+                    xv, yv = float(parts[2].lower()), float(parts[3].lower())
+                    rv = float(parts[4].lower())
+                    pid = int(parts[1])
+
+                    # 3. 物理噪音清洗 (过滤天文座标垃圾点)
                     if abs(xv) > 25000 or abs(yv) > 25000: continue
-                    # 组别过滤墙体颗粒
-                    if t_group != 'ALL' and clr != target_group: continue
 
                     p_ids.append(pid); p_x.append(xv); p_y.append(yv); p_radii.append(rv); p_colors.append(clr)
                 except (ValueError, IndexError): continue
 
             elif section == _SEC_BOND:
-                # id1(0) id2(1)
+                # 对应数据列：id1(0) id2(1)
                 if len(parts) < 2: continue
                 try:
                     b_pairs.append((int(parts[0]), int(parts[1])))
@@ -130,7 +142,7 @@ def _parse_file(file_path: str, target_group: str = 'ALL', need_particles: bool 
 
 
 def parse_baseline(file_path: str, target_group: str = 'ALL') -> BaselineData:
-    """初始化基准。"""
+    """初始化分析基准。"""
     p_ids, p_x, p_y, r, c, b = _parse_file(file_path, target_group, True)
     
     particle_xy = np.column_stack((p_x, p_y)).astype(np.float64)
@@ -139,7 +151,7 @@ def parse_baseline(file_path: str, target_group: str = 'ALL') -> BaselineData:
     id_to_index = {pid: i for i, pid in enumerate(p_ids)}
 
     if len(p_ids) > 0:
-        print(f"[数据层] 主体颗粒库构建完成: {len(p_ids)} Units")
+        print(f"[解析器] 拦截墙体成功，导入主体试样颗粒: {len(p_ids)} 个")
     
     return BaselineData(
         particle_ids=p_ids_arr, particle_xy=particle_xy,
@@ -149,7 +161,7 @@ def parse_baseline(file_path: str, target_group: str = 'ALL') -> BaselineData:
 
 
 def parse_timestep(file_path: str, timestep: int, target_group: str = 'ALL') -> ParsedTimestep:
-    """解析单帧变形位移。"""
+    """单步变形位移状态解析。"""
     ids, px, py, r, _, b = _parse_file(file_path, target_group, True)
     return ParsedTimestep(
         timestep=timestep,
@@ -161,9 +173,9 @@ def parse_timestep(file_path: str, timestep: int, target_group: str = 'ALL') -> 
 
 
 def parse_all_timesteps(data_dir: str, file_list: list[tuple[int, str]], target_group: str = 'ALL') -> list[ParsedTimestep]:
-    """批量同步位移轨迹。"""
+    """批量同步所有位移轨迹。"""
     results = []
-    print(f"[后台中] 正在追踪 {len(file_list)} 组物理切片...")
+    print(f"[批量作业] 正在对 {len(file_list)} 组切片执行物理变形提取...")
     for ts, fn in file_list:
         fpath = os.path.join(data_dir, fn)
         results.append(parse_timestep(fpath, ts, target_group))
