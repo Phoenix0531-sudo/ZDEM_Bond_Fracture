@@ -158,3 +158,30 @@ def save_damage_csv(rows: list[tuple[int, int, int, int, float]], out_path: str)
         writer = csv.writer(f)
         writer.writerow(['timestep', 'n_base', 'n_alive', 'n_broken', 'damage_rate'])
         writer.writerows(rows)
+
+
+# ---------------------------------------------------------------------------
+#  区域分析逻辑 (Mode 1 核心)
+# ---------------------------------------------------------------------------
+
+def filter_particles_in_rect(p_xy: np.ndarray, rect: tuple[float, float, float, float]) -> np.ndarray:
+    """找出落入矩形选区的颗粒索引。rect: (x_min, y_min, x_max, y_max)"""
+    x1, y1, x2, y2 = rect
+    mask = (p_xy[:, 0] >= x1) & (p_xy[:, 0] <= x2) & \
+           (p_xy[:, 1] >= y1) & (p_xy[:, 1] <= y2)
+    return mask
+
+
+def count_internal_bonds(bonds: np.ndarray, id_set: set[int]) -> int:
+    """
+    统计完全落在 ID 集合内的粘结数量（即两端颗粒 ID 都在选区内）。
+    """
+    if bonds.size == 0:
+        return 0
+    # 逻辑：id1 in set AND id2 in set
+    count = 0
+    # 为加速，由于 bonds 是 numpy 数组，直接遍历提取
+    for row in bonds:
+        if row[0] in id_set and row[1] in id_set:
+            count += 1
+    return count

@@ -108,13 +108,10 @@ def _parse_file(
     with open(file_path, 'r', encoding='utf-8', errors='replace') as fh:
         for raw_line in fh:
             line = raw_line.strip()
-
-            # ── 空行：跳过，但绝对不重置状态 ──────────────────────────────
             if not line:
                 continue
 
-            # ── 区块标题判定：含有 "..." 的行 ───────────────────────────────
-            #   注意：只有这类行才能改变 section 状态
+            # ── 区块状态切换 ──────────────────────────────
             if '...' in line:
                 lower = line.lower()
                 if 'ball data' in lower:
@@ -122,63 +119,51 @@ def _parse_file(
                 elif 'bond data' in lower:
                     section = _SEC_BOND
                 else:
-                    # wall data / contact data 等 → 主动忽略
                     section = _SEC_SKIP
                 continue
 
-            # ── 非数据行：跳过（表头、注释、说明文字）──────────────────────
-            #   有效数据行的特征：首个字符是数字
+            # ── 过滤非数据行 (必须以数字开头) ─────────────────────────
             if not line[0].isdigit():
                 continue
 
-            # ── 当前状态为跳过区块，无需处理 ────────────────────────────────
             if section == _SEC_SKIP or section == _SEC_NONE:
                 continue
 
-            # ── ball data 区块：解析颗粒数据 ────────────────────────────────
+            # ── 解析逻辑：直接使用 List 收集有效数据，杜绝预分配垃圾 ───────────
+            parts = line.split()
             if section == _SEC_BALL:
-                parts = line.split()
-                # 最少需要 6 列: index id x y rad color
+                # 至少 ID(1), X(2), Y(3), R(4), Group(5)
                 if len(parts) < 6:
                     continue
                 try:
-                    p_id    = int(parts[1])
-                    # 强力转换并强制处理小写。
-                    x       = float(parts[2].lower())
-                    y       = float(parts[3].lower())
-                    radius  = float(parts[4].lower())
-                    color   = str(parts[5])
-
-                    # 异常值清洗：任何坐标 > 1e8 视为物理上的垃圾读入。
-                    if abs(x) > 1e8 or abs(y) > 1e8:
+                    p_id   = int(parts[1])
+                    x_val  = float(parts[2].lower())
+                    y_val  = float(parts[3].lower())
+                    r_val  = float(parts[4].lower())
+                    grp    = str(parts[5])
+                    
+                    # 分组过滤
+                    if target_group.upper() != 'ALL' and grp != target_group:
                         continue
-
+                        
+                    p_ids.append(p_id)
+                    p_x.append(x_val)
+                    p_y.append(y_val)
+                    p_radii.append(r_val)
+                    p_colors.append(grp)
                 except (ValueError, IndexError):
                     continue
 
-                # 过滤分组：target_group=='ALL' 时全部接收
-                if target_group.upper() != 'ALL' and color != target_group:
-                    continue
-
-                p_ids.append(p_id)
-                p_x.append(x)
-                p_y.append(y)
-                p_radii.append(radius)
-                p_colors.append(color)
-                continue
-
-            # ── bond data 区块：解析粘结数据 ────────────────────────────────
-            if section == _SEC_BOND:
-                parts = line.split()
-                # 最少需要 2 列: id1 id2
+            elif section == _SEC_BOND:
+                # 至少 ID1(0), ID2(1)
                 if len(parts) < 2:
                     continue
                 try:
                     id1 = int(parts[0])
                     id2 = int(parts[1])
-                except ValueError:
+                    b_pairs.append((id1, id2))
+                except (ValueError, IndexError):
                     continue
-                b_pairs.append((id1, id2))
 
     return p_ids, p_x, p_y, p_radii, p_colors, b_pairs
 

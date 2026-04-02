@@ -1,3 +1,15 @@
+"""
+框选分析视图 (重构版)。
+
+极致简约逻辑：
+1. 只绘制颗粒散点图 (ScatterPlotItem)，不绘制任何线段。
+2. 鼠标划框后，获取框内颗粒 ID。
+3. 后台基于 ID 集合交叉统计选区内的粘结损耗。
+"""
+
+from __future__ import annotations
+
+import os
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -7,104 +19,74 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 if TYPE_CHECKING:
     from core.parser import BaselineData, ParsedTimestep
 
-from core.calculator import (
-    build_bond_endpoint_coords, bonds_to_line_data, 
-    filter_bonds_in_rect, compute_broken_bonds
-)
-
 
 class CustomViewBox(pg.ViewBox):
-    """自定义子类，支持鼠标两点框选。"""
+    """支持鼠标左键划框选区的 ViewBox。"""
     
-    # 信号: (min_x, min_y, max_x, max_y)
     sig_selection: QtCore.Signal = QtCore.Signal(object)
-
-    _rect: QtWidgets.QGraphicsRectItem
-    _start: QtCore.QPointF | None
 
     def __init__(self, parent: QtWidgets.QGraphicsItem | None = None, **kwargs: Any):
         super().__init__(parent=parent, **kwargs)
         self._rect = QtWidgets.QGraphicsRectItem(0, 0, 0, 0)
-        # 使用 PenStyle 枚举
-        pen = pg.mkPen(color='#F9C74F', width=2, style=QtCore.Qt.PenStyle.DashLine)
+        pen = pg.mkPen(color='#F1C40F', width=2, style=QtCore.Qt.PenStyle.DashLine)
         self._rect.setPen(pen)
-        self._rect.setBrush(pg.mkBrush(color=(249, 199, 79, 40))) # 半透明黄
+        self._rect.setBrush(pg.mkBrush(color=(241, 196, 15, 30))) # 极淡的黄色背景
         self._rect.setZValue(1e9)
         self._rect.hide()
         self.addItem(self._rect)
         self._start = None
 
     def mouseDragEvent(self, ev: Any, axis: Any = None) -> None:
-        """覆写鼠标拖拽事件。"""
         if ev.button() == QtCore.Qt.MouseButton.LeftButton:
             ev.accept()
-            pos: QtCore.QPointF = self.mapSceneToView(ev.pos())
+            pos = self.mapSceneToView(ev.pos())
             if ev.isStart():
                 self._start = pos
+                self._rect.setRect(pos.x(), pos.y(), 0, 0)
                 self._rect.show()
-            
-            x0, y0, x1, y1 = 0.0, 0.0, 0.0, 0.0
-            if self._start:
-                x0, y0 = self._start.x(), self._start.y()
-                x1, y1 = pos.x(), pos.y()
-                r = QtCore.QRectF(min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0))
-                self._rect.setRect(r)
-            
-            if ev.isFinish() and self._start:
-                self.sig_selection.emit((min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)))
-                self._rect.hide()
+            elif ev.isFinish():
+                if self._start:
+                    p1 = self._start
+                    p2 = pos
+                    x_min, x_max = min(p1.x(), p2.x()), max(p1.x(), p2.x())
+                    y_min, y_max = min(p1.y(), p2.y()), max(p1.y(), p2.y())
+                    self.sig_selection.emit((x_min, y_min, x_max, y_max))
                 self._start = None
+                self._rect.hide()
+            else:
+                if self._start:
+                    p1 = self._start
+                    p2 = pos
+                    x, y = min(p1.x(), p2.x()), min(p1.y(), p2.y())
+                    w, h = abs(p1.x() - p2.x()), abs(p1.y() - p2.y())
+                    self._rect.setRect(x, y, w, h)
         else:
             super().mouseDragEvent(ev, axis)
 
 
 class SelectionWindow(QtWidgets.QMainWindow):
-    """局部区域分析弹窗。"""
+    """框选分析交互窗口。"""
 
-    _baseline: 'BaselineData'
-    _ts: 'ParsedTimestep'
-    _p_xy: np.ndarray
-    _b_id_map: dict[int, int]
-    _b_xy1: np.ndarray
-    _b_xy2: np.ndarray
-    _c_xy1: np.ndarray
-    _c_xy2: np.ndarray
-    _k_xy1: np.ndarray
-    _k_xy2: np.ndarray
-    
-    _pw: pg.PlotWidget
-    _vb: CustomViewBox
-    _info: QtWidgets.QLabel
-    _high: pg.PlotCurveItem | None
-    _btn: QtWidgets.QPushButton
+    _p_ids: np.ndarray    # 所有颗粒 ID
+    _p_xy:  np.ndarray    # 所有颗粒 XY
+    _b_ids: np.ndarray    # 基准粘结 ID 对
+    _c_ids: np.ndarray    # 当前粘结 ID 对
 
-    def __init__(self, baseline: 'BaselineData', current_ts: 'ParsedTimestep', 
+    def __init__(self, baseline: BaselineData, current: ParsedTimestep, 
                  timestep: int, data_dir: str):
         super().__init__()
-        self.setWindowTitle(f'局部损伤深度分析 - 时间步 {timestep}')
-        self.resize(1000, 800)
+        self.setWindowTitle(f'框选分析 - Region Damage Analysis [Step {timestep}]')
+        self.resize(1100, 850)
 
-        self._baseline = baseline
-        self._ts = current_ts
-        self._p_xy = baseline.particle_xy
-        self._b_id_map = baseline.id_to_index
-        self._high = None
-
-        # 映射坐标数据
-        self._b_xy1, self._b_xy2, _ = build_bond_endpoint_coords(
-            baseline.bond_pairs, self._p_xy, self._b_id_map
-        )
-        self._c_xy1, self._c_xy2, _ = build_bond_endpoint_coords(
-            current_ts.bond_pairs, self._p_xy, self._b_id_map
-        )
+        # 核心数据映射
+        self._p_ids = baseline.particle_ids
+        self._p_xy  = baseline.particle_xy
+        self._b_ids = baseline.bond_pairs
+        self._c_ids = current.bond_pairs
         
-        # 时序断裂粘结
-        broken_ids = compute_broken_bonds(baseline.bond_pairs, current_ts.bond_pairs)
-        
-        broken_arr: np.ndarray = np.array(list(broken_ids), dtype=np.int64)
-        self._k_xy1, self._k_xy2, _ = build_bond_endpoint_coords(
-            broken_arr, self._p_xy, self._b_id_map
-        )
+        self._data_dir = data_dir
+        self._timestep = timestep
+        self._selection_cache: dict | None = None
 
         self._init_ui()
 
@@ -112,83 +94,134 @@ class SelectionWindow(QtWidgets.QMainWindow):
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
         lay = QtWidgets.QVBoxLayout(central)
-        
+        lay.setContentsMargins(10, 10, 10, 10)
+
+        # 绘图区域
         self._vb = CustomViewBox()
         self._pw = pg.PlotWidget(viewBox=self._vb)
         self._pw.setAspectLocked(True)
-        self._pw.setBackground('#1a1a2e')
-        # ── 底部背景层: 绘制所有颗粒点 ──────────────────────
-        # 这是为了展现试样轮廓，即使没有粘结也能看到形状
-        p_item = pg.ScatterPlotItem(
-            pos=self._p_xy, 
-            size=3,              # 颗粒大小
-            brush='#343A40',     # 深灰色背景点
-            pen=None, 
+        self._pw.setBackground('#0D1117') # 接近 Github 的深色背景
+        self._pw.showGrid(x=True, y=True, alpha=0.1)
+        lay.addWidget(self._pw)
+
+        # 1. 主散点层：所有颗粒
+        self._scatter = pg.ScatterPlotItem(
+            pos=self._p_xy,
+            size=3,
+            brush='#30363D', # 哑光深灰
+            pen=None,
             hoverable=False
         )
-        self._pw.addItem(p_item)
+        self._pw.addItem(self._scatter)
 
-        # 背景层: 全局存活粘结
-        cx, cy = bonds_to_line_data(self._c_xy1, self._c_xy2)
-        alive_pen = pg.mkPen(color='#7FB3D5', width=0.8) # 浅蓝
-        self._pw.addItem(pg.PlotCurveItem(cx, cy, pen=alive_pen, connect='pairs'))
-
-        # 背景层: 断裂粘结
-        kx, ky = bonds_to_line_data(self._k_xy1, self._k_xy2)
-        k_pen = pg.mkPen(color='#E17055', width=1.0) # 深红
-        self._pw.addItem(pg.PlotCurveItem(kx, ky, pen=k_pen, connect='pairs'))
-
-        # 底部栏
-        bar = QtWidgets.QHBoxLayout()
-        self._info = QtWidgets.QLabel('请在图中点击左键并拖拽，框选目标分析区域。')
-        self._info.setStyleSheet('font-size: 14px; font-weight: bold; color: #E9ECEF;')
-        bar.addWidget(self._info)
-
-        self._btn = QtWidgets.QPushButton('📤 导出选区原始 ID')
-        self._btn.setEnabled(False)
-        self._btn.setStyleSheet(
-            'QPushButton { background: #27AE60; color: #FFFFFF; font-weight: bold; padding: 6px 12px; border-radius: 4px; } '
-            'QPushButton:disabled { background: #454545; color: #888888; }'
+        # 2. 高亮层：选中的颗粒
+        self._high = pg.ScatterPlotItem(
+            size=5,
+            brush=pg.mkBrush(color='#238636'), # Github 绿
+            pen=pg.mkPen(color='#3FB950', width=1)
         )
-        bar.addWidget(self._btn)
-        lay.addLayout(bar)
-
-        # 在 pyqtgraph 中连接信号
-        self._vb.sig_selection.connect(self._on_selection)
-
-        # ── 宇宙星空 Bug 修复：自动缩放视角 ──────────────────────
-        # 根据计算出来的物理坐标范围，手动校准视窗，避免试样缩成原点
-        if self._p_xy.size > 0:
-            x_min, x_max = self._p_xy[:, 0].min(), self._p_xy[:, 0].max()
-            y_min, y_max = self._p_xy[:, 1].min(), self._p_xy[:, 1].max()
-            self._pw.setRange(xRange=[x_min, x_max], yRange=[y_min, y_max], padding=0.1)
-        else:
-            self._pw.autoRange()
-
-    def _on_selection(self, rect: tuple[float, float, float, float]) -> None:
-        """执行选区逻辑。"""
-        if self._high:
-            self._pw.removeItem(self._high)
-
-        # 1. 过滤出基准状态下在框内的粘结
-        mask_b = filter_bonds_in_rect(self._b_xy1, self._b_xy2, rect)
-        n_base = int(mask_b.sum())
-        
-        # 2. 过滤出当前状态下在框内的存活/断裂
-        mask_k = filter_bonds_in_rect(self._k_xy1, self._k_xy2, rect)
-        n_broken = int(mask_k.sum())
-        
-        rate = n_broken / n_base if n_base > 0 else 0.0
-
-        # 高亮当前选区内的断裂（鲜艳的红色）
-        sel1 = self._k_xy1[mask_k]
-        sel2 = self._k_xy2[mask_k]
-        hx, hy = bonds_to_line_data(sel1, sel2)
-        self._high = pg.PlotCurveItem(hx, hy, pen=pg.mkPen(color='#FF0000', width=2.5), connect='pairs')
         self._pw.addItem(self._high)
 
-        self._info.setText(
-            f'【框选统计】 基准粘结: {n_base:<6d} | '
-            f'区域断裂: {n_broken:<6d} | 局部损伤率: {rate:.4%}'
+        # 状态统计栏
+        panel = QtWidgets.QFrame()
+        panel.setStyleSheet('background: #161B22; border-radius: 6px;')
+        panel_lay = QtWidgets.QHBoxLayout(panel)
+        
+        self._info = QtWidgets.QLabel('模式：框选分析 | 等待划定区域...')
+        self._info.setStyleSheet('font-family: Consolas, monospace; font-size: 13px; color: #C9D1D9;')
+        panel_lay.addWidget(self._info)
+
+        panel_lay.addStretch()
+
+        self._btn = QtWidgets.QPushButton('导出分析报告(CSV)')
+        self._btn.setEnabled(False)
+        self._btn.setStyleSheet(
+            'QPushButton { background: #238636; color: white; border: none; padding: 6px 15px; border-radius: 4px; font-weight: bold; } '
+            'QPushButton:hover { background: #2EA043; }'
+            'QPushButton:disabled { background: #21262D; color: #484F58; }'
         )
-        self._btn.setEnabled(n_base > 0)
+        self._btn.clicked.connect(self._on_export)
+        panel_lay.addWidget(self._btn)
+
+        lay.addWidget(panel)
+
+        # 连接信号
+        self._vb.sig_selection.connect(self._on_selection)
+        
+        # 自动缩放视野
+        self._pw.autoRange()
+
+    def _on_selection(self, rect: tuple[float, float, float, float]) -> None:
+        """核心逻辑：从空间范围 -> ID 集合 -> 粘结状态查询。"""
+        from core.calculator import filter_particles_in_rect, count_internal_bonds
+
+        # 1. 空间查询：哪些颗粒在框内
+        mask = filter_particles_in_rect(self._p_xy, rect)
+        indices = np.where(mask)[0]
+        n_parts = len(indices)
+
+        if n_parts == 0:
+            self._info.setText('选区内无颗粒。')
+            self._high.setData(pos=np.empty((0, 2)))
+            self._btn.setEnabled(False)
+            return
+
+        # 2. 提取这些颗粒的 ID
+        sel_ids_array = self._p_ids[indices]
+        sel_ids_set = set(sel_ids_array.tolist())
+
+        # 3. 后台交叉查询两端都在 ID 集合内的粘结
+        n_base = count_internal_bonds(self._b_ids, sel_ids_set)
+        n_curr = count_internal_bonds(self._c_ids, sel_ids_set)
+        n_broke = n_base - n_curr
+        dmg = n_broke / n_base if n_base > 0 else 0.0
+
+        # 4. 更新视图与面板
+        self._high.setData(pos=self._p_xy[indices])
+        
+        msg = f'已选中: {n_parts} 颗粒 | 选区粘结: {n_base} | 断裂: {n_broke} | 损伤率: {dmg:.4%}'
+        self._info.setText(msg)
+        self._info.setStyleSheet('font-family: Consolas, monospace; font-size: 13px; color: #58A6FF; font-weight: bold;')
+        
+        # 缓存记录以便导出
+        self._selection_cache = {
+            'timestep': self._timestep,
+            'rect': rect,
+            'n_parts': n_parts,
+            'ids': sel_ids_array,
+            'n_base': n_base,
+            'n_broken': n_broke,
+            'damage': dmg
+        }
+        self._btn.setEnabled(True)
+
+    def _on_export(self) -> None:
+        """导出 CSV。"""
+        if not self._selection_cache:
+            return
+        
+        c = self._selection_cache
+        fname = f'selection_step_{self._timestep}.csv'
+        fpath = os.path.join(self._data_dir, fname)
+        
+        import csv
+        try:
+            with open(fpath, 'w', newline='', encoding='utf-8-sig') as f:
+                writer = csv.writer(f)
+                writer.writerow(['Property', 'Value'])
+                writer.writerow(['Analysis Type', 'Region Selection Detail'])
+                writer.writerow(['Timestep', c['timestep']])
+                writer.writerow(['X_Range', f"{c['rect'][0]} ~ {c['rect'][2]}"])
+                writer.writerow(['Y_Range', f"{c['rect'][1]} ~ {c['rect'][3]}"])
+                writer.writerow(['Selected Particles', c['n_parts']])
+                writer.writerow(['Region Base Bonds', c['n_base']])
+                writer.writerow(['Region Broken Bonds', c['n_broken']])
+                writer.writerow(['Region Damage Rate', f"{c['damage']:.6f}"])
+                writer.writerow([])
+                writer.writerow(['Particle IDs in Selection'])
+                for pid in c['ids']:
+                    writer.writerow([pid])
+            
+            QtWidgets.QMessageBox.information(self, '导出成功', f'数据已保存在同目录下：\n{fname}')
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, '解析错误', f'保存文件失败：\n{str(e)}')

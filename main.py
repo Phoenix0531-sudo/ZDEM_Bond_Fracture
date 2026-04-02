@@ -146,7 +146,7 @@ def main() -> None:
         return
 
     # 组别筛选
-    target_group = input('请输入分析组别 (All/Upper/Lower ...): ').strip() or 'ALL'
+    target_group = input('请输入分析组别 (All/Upper/Lower ...): ').strip() or 'All'
 
     # 扫描
     base_fn, file_list = scan_directory(data_dir)
