@@ -11,7 +11,7 @@ import os
 from typing import Optional
 
 import pyqtgraph as pg
-from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
+from pyqtgraph.Qt import QtCore, QtWidgets
 
 from core.calculator import DamageRow, compute_damage_series, save_damage_csv
 from core.parser import (
@@ -44,7 +44,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("ZDEM 粘结损伤分析系统")
-        self.resize(1120, 760)
+        self.resize(1180, 780)
 
         self._data_dir = ""
         self._base_fn = ""
@@ -56,13 +56,27 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._init_ui()
         self._install_log_handler()
+        self._apply_style()
 
     def _init_ui(self) -> None:
         root = QtWidgets.QWidget()
+        root.setObjectName("Root")
         self.setCentralWidget(root)
         main_lay = QtWidgets.QVBoxLayout(root)
-        main_lay.setContentsMargins(14, 14, 14, 14)
-        main_lay.setSpacing(10)
+        main_lay.setContentsMargins(18, 18, 18, 18)
+        main_lay.setSpacing(14)
+
+        header = QtWidgets.QHBoxLayout()
+        title_box = QtWidgets.QVBoxLayout()
+        title = QtWidgets.QLabel("ZDEM 粘结损伤分析")
+        title.setObjectName("Title")
+        subtitle = QtWidgets.QLabel("数据扫描、损伤曲线、ROI 分析和时序回放")
+        subtitle.setObjectName("Subtitle")
+        title_box.addWidget(title)
+        title_box.addWidget(subtitle)
+        header.addLayout(title_box)
+        header.addStretch()
+        main_lay.addLayout(header)
 
         top = QtWidgets.QHBoxLayout()
         self._path_edit = QtWidgets.QLineEdit()
@@ -86,7 +100,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
         left = QtWidgets.QWidget()
         left_lay = QtWidgets.QVBoxLayout(left)
-        left_lay.setContentsMargins(0, 0, 8, 0)
+        left_lay.setContentsMargins(0, 0, 10, 0)
+        left_lay.setSpacing(12)
         body.addWidget(left)
 
         self._summary = QtWidgets.QTextEdit()
@@ -95,14 +110,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self._summary.setText("请先选择数据目录并扫描。")
         left_lay.addWidget(self._summary)
 
-        actions = QtWidgets.QGroupBox("功能模块")
+        actions = QtWidgets.QGroupBox("操作")
         actions_lay = QtWidgets.QVBoxLayout(actions)
-        self._global_btn = QtWidgets.QPushButton("全局损伤分析")
-        self._roi_btn = QtWidgets.QPushButton("ROI 区域分析")
-        self._playback_btn = QtWidgets.QPushButton("时序动态回放")
-        self._open_results_btn = QtWidgets.QPushButton("打开结果目录")
+        self._global_btn = QtWidgets.QPushButton("生成损伤曲线与 CSV")
+        self._roi_btn = QtWidgets.QPushButton("打开 ROI 分析")
+        self._playback_btn = QtWidgets.QPushButton("打开时序回放")
+        self._open_results_btn = QtWidgets.QPushButton("查看结果目录")
         for btn in (self._global_btn, self._roi_btn, self._playback_btn, self._open_results_btn):
-            btn.setMinimumHeight(38)
+            btn.setMinimumHeight(40)
             btn.setEnabled(False)
             actions_lay.addWidget(btn)
         left_lay.addWidget(actions)
@@ -122,7 +137,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
         right = QtWidgets.QWidget()
         right_lay = QtWidgets.QVBoxLayout(right)
-        right_lay.setContentsMargins(8, 0, 0, 0)
+        right_lay.setContentsMargins(10, 0, 0, 0)
+        right_lay.setSpacing(12)
         body.addWidget(right)
 
         self._plot = pg.PlotWidget()
@@ -147,6 +163,80 @@ class MainWindow(QtWidgets.QMainWindow):
         self._roi_btn.clicked.connect(self._open_roi)
         self._playback_btn.clicked.connect(self._open_playback)
         self._open_results_btn.clicked.connect(self._open_results_dir)
+
+    def _apply_style(self) -> None:
+        self.setStyleSheet("""
+            QWidget#Root {
+                background: #F5F7FA;
+                color: #1F2937;
+                font-family: "Noto Sans CJK SC", "Microsoft YaHei", Arial;
+                font-size: 13px;
+            }
+            QLabel#Title {
+                font-size: 24px;
+                font-weight: 700;
+                color: #111827;
+            }
+            QLabel#Subtitle {
+                font-size: 13px;
+                color: #6B7280;
+            }
+            QLineEdit, QComboBox, QTextEdit, QTableWidget {
+                background: #FFFFFF;
+                border: 1px solid #D8DEE9;
+                border-radius: 6px;
+                padding: 7px;
+                selection-background-color: #2563EB;
+            }
+            QTextEdit {
+                line-height: 1.35;
+            }
+            QPushButton {
+                background: #FFFFFF;
+                border: 1px solid #CBD5E1;
+                border-radius: 6px;
+                padding: 8px 12px;
+                color: #111827;
+                font-weight: 600;
+            }
+            QPushButton:hover {
+                background: #F8FAFC;
+                border-color: #94A3B8;
+            }
+            QPushButton:pressed {
+                background: #E5E7EB;
+            }
+            QPushButton:disabled {
+                color: #9CA3AF;
+                background: #F3F4F6;
+                border-color: #E5E7EB;
+            }
+            QGroupBox {
+                background: #FFFFFF;
+                border: 1px solid #D8DEE9;
+                border-radius: 8px;
+                margin-top: 12px;
+                padding: 12px 10px 10px 10px;
+                font-weight: 700;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 12px;
+                padding: 0 4px;
+                color: #374151;
+            }
+            QHeaderView::section {
+                background: #F8FAFC;
+                color: #374151;
+                border: none;
+                border-bottom: 1px solid #D8DEE9;
+                padding: 7px;
+                font-weight: 700;
+            }
+            QTableWidget {
+                gridline-color: #E5E7EB;
+            }
+        """)
 
     def _install_log_handler(self) -> None:
         handler = QtLogHandler(self._log)
@@ -245,7 +335,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._damage_rows = rows
             self._render_damage(rows)
             logging.info("全局损伤分析完成：%s", out_path)
-            QtWidgets.QMessageBox.information(self, "完成", f"全局损伤分析完成。\n{out_path}")
+            QtWidgets.QMessageBox.information(self, "完成", f"损伤分析已完成。\n{out_path}")
         except Exception as exc:
             logging.exception("全局损伤分析失败")
             self._warn(f"全局损伤分析失败：{exc}")
@@ -307,8 +397,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         results_dir = os.path.join(self._data_dir, "results")
         os.makedirs(results_dir, exist_ok=True)
-        if not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(results_dir)):
-            QtWidgets.QMessageBox.information(self, "结果目录", results_dir)
+        self._log.append(f"结果目录：{results_dir}")
+        QtWidgets.QMessageBox.information(self, "结果目录", results_dir)
 
     def _warn(self, message: str) -> None:
         logging.warning(message)

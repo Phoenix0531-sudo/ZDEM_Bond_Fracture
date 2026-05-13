@@ -9,13 +9,14 @@ services:
     environment:
       DISPLAY: ":99"
       QT_X11_NO_MITSHM: "1"
-      LANG: "zh_CN.UTF-8"
-      LC_ALL: "zh_CN.UTF-8"
-      LANGUAGE: "zh_CN:zh"
+      LANG: "C.UTF-8"
+      LC_ALL: "C.UTF-8"
+      LANGUAGE: "C.UTF-8"
       PYTHONUTF8: "1"
+      XDG_RUNTIME_DIR: "/tmp/runtime-root"
     ports:
       - "18080:6080"
     volumes:
       - .:/workspace
       - ${USERPROFILE}/.codex/skills/software-copyright-materials:/skills/software-copyright-materials-src:ro
-    command: softcopyright-start-dev
+    command: bash -lc "mkdir -p /tmp/runtime-root && chmod 700 /tmp/runtime-root && softcopyright-start-dev"

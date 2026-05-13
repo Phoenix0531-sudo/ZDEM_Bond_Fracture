@@ -160,12 +160,12 @@ class SelectionWindow(QtWidgets.QMainWindow):
         row1.addStretch()
         p_lay.addLayout(row1)
 
-        self._info = QtWidgets.QLabel('模式：形态分析 | 交互：鼠标左键划框。')
+        self._info = QtWidgets.QLabel('鼠标左键拖拽选择区域。')
         self._info.setWordWrap(True)
         self._info.setStyleSheet('font-family: Arial; font-size: 12px; color: #7F8C8D;')
         p_lay.addWidget(self._info)
 
-        self._btn = QtWidgets.QPushButton('导出选区科研报告 (CSV)')
+        self._btn = QtWidgets.QPushButton('导出选区结果 (CSV)')
         self._btn.setEnabled(False)
         self._btn.setFixedHeight(35)
         self._btn.setStyleSheet(
@@ -259,7 +259,7 @@ class SelectionWindow(QtWidgets.QMainWindow):
         self._btn.setEnabled(True)
 
     def _on_export(self) -> None:
-        """导出科研数据报告。"""
+        """导出选区分析结果。"""
         if self._selection_cache is None: return
         c = self._selection_cache
         fp = os.path.join(self._data_dir, f"roi_report_step_{self._timestep}.csv")
@@ -268,7 +268,7 @@ class SelectionWindow(QtWidgets.QMainWindow):
         try:
             with open(fp, 'w', newline='', encoding='utf-8-sig') as f:
                 writer = csv.writer(f)
-                writer.writerow(['# ZDEM Analysis Scientific Report'])
+                writer.writerow(['# ZDEM ROI Analysis Result'])
                 writer.writerow(['Analysis_Step', c['timestep']])
                 writer.writerow(['Area_Rect', f"{c['rect']}"])
                 writer.writerow(['Particle_Count', c['n_parts']])
@@ -279,8 +279,8 @@ class SelectionWindow(QtWidgets.QMainWindow):
                 for pid in c['ids']:
                     writer.writerow([pid])
             
-            logging.info("科研报告导出成功: %s", fp)
-            QtWidgets.QMessageBox.information(self, '完成', f"学术级分析报告已导出至数据目录。\n文件名：{os.path.basename(fp)}")
+            logging.info("选区结果导出成功: %s", fp)
+            QtWidgets.QMessageBox.information(self, '完成', f"选区结果已导出至数据目录。\n文件名：{os.path.basename(fp)}")
         except Exception as e:
             logging.error("报告导出失败: %s", str(e))
             QtWidgets.QMessageBox.critical(self, '错误', '无法写入报告文件，请检查目录权限。')

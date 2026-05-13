@@ -11,10 +11,11 @@
         "terminal.integrated.env.linux": {
           "DISPLAY": ":99",
           "QT_X11_NO_MITSHM": "1",
-          "LANG": "zh_CN.UTF-8",
-          "LC_ALL": "zh_CN.UTF-8",
-          "LANGUAGE": "zh_CN:zh",
-          "PYTHONUTF8": "1"
+          "LANG": "C.UTF-8",
+          "LC_ALL": "C.UTF-8",
+          "LANGUAGE": "C.UTF-8",
+          "PYTHONUTF8": "1",
+          "XDG_RUNTIME_DIR": "/tmp/runtime-root"
         }
       },
       "extensions": [

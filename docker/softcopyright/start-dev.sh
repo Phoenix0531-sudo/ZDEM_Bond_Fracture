@@ -2,6 +2,9 @@
 set -euo pipefail
 
 export DISPLAY="${DISPLAY:-:99}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/runtime-root}"
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR" || true
 
 if command -v locale-gen >/dev/null 2>&1 && ! locale -a 2>/dev/null | grep -qi '^zh_CN\.utf8$'; then
     sed -i 's/# zh_CN.UTF-8 UTF-8/zh_CN.UTF-8 UTF-8/' /etc/locale.gen 2>/dev/null || true
