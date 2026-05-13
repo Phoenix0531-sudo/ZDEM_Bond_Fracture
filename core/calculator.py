@@ -6,6 +6,7 @@ DEM 粘结损伤计算逻辑。
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 import numpy as np
 
@@ -79,6 +80,20 @@ def bonds_to_line_data(xy1: 'np.ndarray', xy2: 'np.ndarray') -> 'tuple[np.ndarra
 #  损伤计算
 # ---------------------------------------------------------------------------
 
+@dataclass(frozen=True)
+class DamageRow:
+    """单个时间步的全局损伤指标。"""
+
+    timestep: int
+    n_base: int
+    n_alive: int
+    n_broken: int
+    newly_broken: int
+    damage_rate: float
+    damage_delta: float
+    damage_velocity: float
+    is_peak_velocity: bool = False
+
 def filter_bonds_in_rect(
     xy1: 'np.ndarray',
     xy2: 'np.ndarray',
@@ -126,18 +141,22 @@ def compute_broken_bonds(
 def compute_damage_series(
     baseline: 'BaselineData',
     timesteps: list['ParsedTimestep']
-) -> list[tuple[int, int, int, int, float]]:
+) -> list[DamageRow]:
     """
     计算全时序的损伤演化数据。
-    返回: list of (timestep, n_base, n_alive, n_broken, damage_rate)
+    返回带累计损伤、新增断裂和损伤增长率的时序指标。
     """
     n_base: int = len(baseline.bond_pairs)
     if n_base == 0:
         return []
 
-    res: list[tuple[int, int, int, int, float]] = []
+    res: list[DamageRow] = []
     b_set: 'np.ndarray' = np.sort(baseline.bond_pairs, axis=1)
     b_tuples: set[tuple[int, ...]] = {tuple(row) for row in cast(list[list[int]], b_set.tolist())}
+
+    prev_broken = 0
+    prev_rate = 0.0
+    prev_step: int | None = None
 
     for ts in timesteps:
         c_set: 'np.ndarray' = np.sort(ts.bond_pairs, axis=1)
@@ -146,18 +165,75 @@ def compute_damage_series(
         n_alive: int = len(c_tuples & b_tuples)
         n_broken: int = len(b_tuples - c_tuples)
         rate: float = n_broken / n_base
-        res.append((ts.timestep, n_base, n_alive, n_broken, rate))
+        newly_broken = max(0, n_broken - prev_broken)
+        damage_delta = max(0.0, rate - prev_rate)
+
+        if prev_step is None:
+            velocity = 0.0
+        else:
+            step_delta = max(1, ts.timestep - prev_step)
+            velocity = damage_delta / step_delta
+
+        res.append(DamageRow(
+            timestep=ts.timestep,
+            n_base=n_base,
+            n_alive=n_alive,
+            n_broken=n_broken,
+            newly_broken=newly_broken,
+            damage_rate=rate,
+            damage_delta=damage_delta,
+            damage_velocity=velocity,
+        ))
+
+        prev_broken = n_broken
+        prev_rate = rate
+        prev_step = ts.timestep
+
+    if res:
+        peak_idx = max(range(len(res)), key=lambda i: res[i].damage_velocity)
+        res[peak_idx] = DamageRow(
+            timestep=res[peak_idx].timestep,
+            n_base=res[peak_idx].n_base,
+            n_alive=res[peak_idx].n_alive,
+            n_broken=res[peak_idx].n_broken,
+            newly_broken=res[peak_idx].newly_broken,
+            damage_rate=res[peak_idx].damage_rate,
+            damage_delta=res[peak_idx].damage_delta,
+            damage_velocity=res[peak_idx].damage_velocity,
+            is_peak_velocity=True,
+        )
 
     return res
 
 
-def save_damage_csv(rows: list[tuple[int, int, int, int, float]], out_path: str) -> None:
+def save_damage_csv(rows: list[DamageRow], out_path: str) -> None:
     """保存损伤演化数据。"""
     import csv
     with open(out_path, 'w', encoding='utf-8', newline='') as f:
         writer = csv.writer(f)
-        writer.writerow(['timestep', 'n_base', 'n_alive', 'n_broken', 'damage_rate'])
-        writer.writerows(rows)
+        writer.writerow([
+            'timestep',
+            'n_base',
+            'n_alive',
+            'n_broken',
+            'newly_broken',
+            'damage_rate',
+            'damage_delta',
+            'damage_velocity',
+            'is_peak_velocity',
+        ])
+        for row in rows:
+            writer.writerow([
+                row.timestep,
+                row.n_base,
+                row.n_alive,
+                row.n_broken,
+                row.newly_broken,
+                f'{row.damage_rate:.8f}',
+                f'{row.damage_delta:.8f}',
+                f'{row.damage_velocity:.12f}',
+                int(row.is_peak_velocity),
+            ])
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,25 @@
+{
+  "name": "ZDEM_Bond_Fracture",
+  "dockerComposeFile": "../compose.yaml",
+  "service": "ZDEM_Bond_Fracture",
+  "workspaceFolder": "/workspace",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "python.defaultInterpreterPath": "/usr/bin/python3",
+        "python.terminal.activateEnvironment": false,
+        "terminal.integrated.env.linux": {
+          "DISPLAY": ":99",
+          "QT_X11_NO_MITSHM": "1",
+          "LANG": "zh_CN.UTF-8",
+          "LC_ALL": "zh_CN.UTF-8",
+          "LANGUAGE": "zh_CN:zh",
+          "PYTHONUTF8": "1"
+        }
+      },
+      "extensions": [
+        "ms-python.python"
+      ]
+    }
+  }
+}

@@ -34,6 +34,9 @@ class PlaybackWindow(QtWidgets.QMainWindow):
     _pw: pg.PlotWidget
     _scatter: pg.ScatterPlotItem
     _slider: QtWidgets.QSlider
+    _timer: QtCore.QTimer
+    _play_btn: QtWidgets.QPushButton
+    _speed_box: QtWidgets.QSpinBox
 
     def __init__(self, baseline: BaselineData, timesteps: list[ParsedTimestep]):
         super().__init__()
@@ -45,6 +48,8 @@ class PlaybackWindow(QtWidgets.QMainWindow):
         # 数据缓存
         self._baseline = baseline
         self._timesteps = timesteps
+        self._timer = QtCore.QTimer(self)
+        self._timer.timeout.connect(self._advance_frame)
         
         self._init_ui()
 
@@ -88,7 +93,7 @@ class PlaybackWindow(QtWidgets.QMainWindow):
 
         # 4. 底部播放控制
         panel = QtWidgets.QFrame()
-        panel.setFixedHeight(60)
+        panel.setFixedHeight(96)
         p_lay = QtWidgets.QVBoxLayout(panel)
         
         self._slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
@@ -98,6 +103,29 @@ class PlaybackWindow(QtWidgets.QMainWindow):
         self._slider.setTickInterval(max(1, len(self._timesteps) // 10))
         self._slider.valueChanged.connect(self._on_slider_change)
         p_lay.addWidget(self._slider)
+
+        controls = QtWidgets.QHBoxLayout()
+        prev_btn = QtWidgets.QPushButton("上一步")
+        self._play_btn = QtWidgets.QPushButton("播放")
+        next_btn = QtWidgets.QPushButton("下一步")
+        self._speed_box = QtWidgets.QSpinBox()
+        self._speed_box.setRange(50, 2000)
+        self._speed_box.setSingleStep(50)
+        self._speed_box.setValue(250)
+        self._speed_box.setSuffix(" ms")
+
+        prev_btn.clicked.connect(self._step_prev)
+        self._play_btn.clicked.connect(self._toggle_play)
+        next_btn.clicked.connect(self._step_next)
+        self._speed_box.valueChanged.connect(self._on_speed_changed)
+
+        controls.addWidget(prev_btn)
+        controls.addWidget(self._play_btn)
+        controls.addWidget(next_btn)
+        controls.addStretch()
+        controls.addWidget(QtWidgets.QLabel("间隔"))
+        controls.addWidget(self._speed_box)
+        p_lay.addLayout(controls)
         
         lay.addWidget(panel)
 
@@ -122,3 +150,34 @@ class PlaybackWindow(QtWidgets.QMainWindow):
             y=ts_data.particle_xy[:, 1],
             size=ts_data.particle_radii * 2
         )
+
+    def _toggle_play(self) -> None:
+        """播放或暂停时间序列。"""
+        if self._timer.isActive():
+            self._timer.stop()
+            self._play_btn.setText("播放")
+        else:
+            self._timer.start(self._speed_box.value())
+            self._play_btn.setText("暂停")
+
+    def _on_speed_changed(self, value: int) -> None:
+        """播放中调整速度时立即生效。"""
+        if self._timer.isActive():
+            self._timer.start(value)
+
+    def _advance_frame(self) -> None:
+        """自动推进一帧，到末尾后循环。"""
+        if len(self._timesteps) == 0:
+            return
+        next_idx = self._slider.value() + 1
+        if next_idx > self._slider.maximum():
+            next_idx = 0
+        self._slider.setValue(next_idx)
+
+    def _step_prev(self) -> None:
+        """手动回退一帧。"""
+        self._slider.setValue(max(self._slider.minimum(), self._slider.value() - 1))
+
+    def _step_next(self) -> None:
+        """手动前进一帧。"""
+        self._slider.setValue(min(self._slider.maximum(), self._slider.value() + 1))

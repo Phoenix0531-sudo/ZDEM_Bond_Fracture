@@ -1,0 +1,5 @@
+.git
+.codex_review_tmp
+软件著作权申请资料
+**/__pycache__
+**/*.pyc

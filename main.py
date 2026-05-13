@@ -1,10 +1,10 @@
 """
-ZDEM 粘结损伤分析工具 — 开放源代码标准版 (V15.0)。
+ZDEM 粘结损伤分析工具
 
 核心特性：
 1. 学术级日志系统：集成 logging 模块，同步记录至控制台与本地日志文件。
-2. CLI 标准化：引入 argparse 支持命令行静默启动，满足服务器批处理需求。
-3. 双轨驱动：自动识别命令行参数，支持“无人值守”与“菜单交互”双模式。
+2. 默认启动 Qt 主界面，面向桌面软件操作。
+3. 保留 --cli 高级入口，满足服务器批处理需求。
 """
 
 from __future__ import annotations
@@ -68,7 +68,9 @@ def _run_mode0(data_dir: str, target_group: str,
     rows = compute_damage_series(baseline, ts_list)
 
     # 4. CSV 数据持久化
-    out_path = os.path.join(data_dir, 'damage_evolution.csv')
+    results_dir = os.path.join(data_dir, 'results')
+    os.makedirs(results_dir, exist_ok=True)
+    out_path = os.path.join(results_dir, 'damage_evolution.csv')
     save_damage_csv(rows, out_path)
     logging.info("分析周期结束: 数据已成功持久化至 %s", out_path)
 
@@ -105,6 +107,7 @@ def _run_mode1(data_dir: str, target_group: str,
         
         _inst = QtWidgets.QApplication.instance()
         qt_app = cast('QtWidgets.QApplication', _inst) if _inst else QtWidgets.QApplication(sys.argv)
+        _apply_qt_font(qt_app)
         win = SelectionWindow(baseline, current, timestep, data_dir)
         win.show()
         qt_app.exec_()
@@ -125,6 +128,7 @@ def _run_mode2(data_dir: str, target_group: str,
         
         _inst = QtWidgets.QApplication.instance()
         qt_app = cast('QtWidgets.QApplication', _inst) if _inst else QtWidgets.QApplication(sys.argv)
+        _apply_qt_font(qt_app)
         win = PlaybackWindow(baseline, ts_all)
         win.show()
         qt_app.exec_()
@@ -132,16 +136,44 @@ def _run_mode2(data_dir: str, target_group: str,
         logging.critical("播放组件加载失败: %s", str(e))
 
 
+def _apply_qt_font(qt_app: 'QtWidgets.QApplication') -> None:
+    """为容器/noVNC 环境指定中文字体，避免 Qt 默认字体乱码。"""
+    from pyqtgraph.Qt import QtGui
+
+    font_db = QtGui.QFontDatabase()
+    families = font_db.families()
+    for family in ("Noto Sans CJK SC", "Noto Sans CJK JP", "Microsoft YaHei", "SimHei", "Arial Unicode MS"):
+        if family in families:
+            qt_app.setFont(QtGui.QFont(family, 10))
+            return
+
+
 def main() -> None:
     _setup_logging()
     
-    parser = argparse.ArgumentParser(description='ZDEM 粘结损伤分析工具 CLI')
+    parser = argparse.ArgumentParser(description='ZDEM 粘结损伤分析工具')
+    parser.add_argument('--cli', action='store_true', help='使用命令行模式运行；默认启动 Qt 主界面')
     parser.add_argument('-d', '--data_dir', type=str, help='目标数据目录路径')
     parser.add_argument('-m', '--mode', type=int, choices=[0, 1, 2], help='分析模式 (0:批处理, 1:交互ROI, 2:回放)')
     parser.add_argument('-g', '--group', type=str, default='ALL', help='分析颜色组别 (默认 ALL)')
     parser.add_argument('-s', '--step', type=int, default=-1, help='模式 1 指定的分析步长')
     
     args = parser.parse_args()
+
+    if not args.cli:
+        try:
+            from pyqtgraph.Qt import QtWidgets
+            from visualizer.main_window import MainWindow
+
+            _inst = QtWidgets.QApplication.instance()
+            qt_app = cast('QtWidgets.QApplication', _inst) if _inst else QtWidgets.QApplication(sys.argv)
+            _apply_qt_font(qt_app)
+            win = MainWindow()
+            win.show()
+            qt_app.exec_()
+        except Exception as e:
+            logging.critical("主界面启动失败: %s", str(e))
+        return
 
     # 1. 路径判定 (双轨逻辑)
     if args.data_dir:
