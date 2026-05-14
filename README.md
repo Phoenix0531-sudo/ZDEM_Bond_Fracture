@@ -37,25 +37,67 @@ $$\omega = 1 - \frac{N_{current}}{N_{base}}$$
 pip install -r requirements.txt
 ```
 
-### 4.2 运行协议 (Operation Protocols)
+### 4.2 本地运行 (Local Run)
 
-**协议 A：交互分析模式 (Interactive Mode)**
-适合桌面端局部特征探索。在终端无参数启动系统：
+默认启动 Qt 主界面，适合桌面端交互分析：
 ```bash
 python main.py
 ```
 
-**协议 B：命令行批处理模式 (CLI Mode)**
-适合服务器端大规模数据自动化处理。
-```bash
-# 模式 0 (全局损伤时序演化批处理，静默导出全时序 CSV)
-python main.py -d "/path/to/data_dir" -m 0 -g ALL
+主界面提供数据目录选择、数据扫描、全局损伤曲线与 CSV 导出、ROI 区域分析、时序回放和结果目录查看。数据目录需包含 ZDEM 输出的 `all_*_ini.dat` 基准文件和 `all_*.dat` 演化文件。
 
-# 模式 1 (直达特定时间步，进行空间局部 ROI 截取分析)
-python main.py -d "/path/to/data_dir" -m 1 -s 18000
+### 4.3 Docker / noVNC 运行
+
+项目已提供 Docker Compose 环境，可在容器内运行 Qt 程序，并通过浏览器访问 noVNC 桌面：
+
+```bash
+docker compose up -d
 ```
 
-## 5. 配置指南 (Configuration Guide)
+启动后访问：
+
+```text
+http://localhost:18080/vnc.html
+```
+
+容器工作目录为 `/workspace`，当前项目目录会挂载到容器内。适合没有本地 Qt 桌面环境、需要隔离依赖，或需要在浏览器中查看 Qt 界面的场景。
+
+### 4.4 命令行批处理模式 (CLI Mode)
+
+高级批处理入口需要显式添加 `--cli`。适合服务器端大规模数据自动化处理。
+```bash
+# 模式 0 (全局损伤时序演化批处理，静默导出全时序 CSV)
+python main.py --cli -d "/path/to/data_dir" -m 0 -g ALL
+
+# 模式 1 (直达特定时间步，进行空间局部 ROI 截取分析)
+python main.py --cli -d "/path/to/data_dir" -m 1 -s 18000
+
+# 模式 2 (打开时序回放窗口)
+python main.py --cli -d "/path/to/data_dir" -m 2 -g ALL
+```
+
+常用参数：
+- `--cli`：启用命令行模式；不加该参数时默认进入 Qt 主界面。
+- `-d, --data_dir`：ZDEM 数据目录。
+- `-m, --mode`：分析模式，`0` 为全局损伤批处理，`1` 为指定步长 ROI 分析，`2` 为时序回放。
+- `-g, --group`：颗粒颜色组别，默认 `ALL`。
+- `-s, --step`：模式 1 使用的目标时间步。
+
+## 5. 输出结果 (Outputs)
+
+全局损伤分析结果默认写入数据目录下的 `results/damage_evolution.csv`。CSV 字段包括：
+
+- `timestep`：时间步。
+- `n_base`：基准粘结数。
+- `n_current`：当前存活粘结数。
+- `n_broken`：累计断裂粘结数。
+- `newly_broken`：相邻时间步新增断裂粘结数。
+- `damage_rate`：累计损伤率。
+- `damage_delta`：相邻时间步损伤增量。
+- `damage_velocity`：按时间步归一化后的损伤增长率。
+- `is_peak_velocity`：是否为损伤增长率峰值时间步。
+
+## 6. 配置指南 (Configuration Guide)
 执行分析前，请核对 `core/config.py` 中的关键物理参数以适配当前计算模型：
 - **`CHAMBER_WIDTH` / `CHAMBER_HEIGHT`**：界定可视化的有效物理空间边界。
 - **`WALL_COLORS`**：定义非样本实体（如加载墙体）的标识集合，系统解析时将自动屏蔽该集合内的颗粒节点以消除边界噪音。
