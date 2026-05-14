@@ -6,12 +6,17 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LC_ALL=zh_CN.UTF-8 \
     LANGUAGE=zh_CN:zh \
     PYTHONUTF8=1 \
-    SOFTWARE_COPYRIGHT_SKILL=/skills/software-copyright-materials
+    SOFTWARE_COPYRIGHT_SKILL=/skills/software-copyright-materials \
+    PATENT_DISCLOSURE_SKILL=/skills/patent-disclosure-skill \
+    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium \
+    PUPPETEER_SKIP_DOWNLOAD=true \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
         ca-certificates \
+        chromium \
         curl \
         fontconfig \
         fonts-noto-cjk \
@@ -31,6 +36,8 @@ RUN apt-get update \
         libxcb-shape0 \
         libxcb-xinerama0 \
         locales \
+        nodejs \
+        npm \
         pandoc \
         python3 \
         python3-pip \
@@ -56,6 +63,24 @@ RUN chmod +x /usr/local/bin/softcopyright-start-dev
 COPY requirements.txt /tmp/zdem-requirements.txt
 RUN python3 -m pip install --no-cache-dir --break-system-packages \
         -r /tmp/zdem-requirements.txt
+
+RUN python3 -m pip install --no-cache-dir --break-system-packages \
+        python-docx>=1.1.0 \
+        mammoth>=1.6.0 \
+        python-pptx>=0.6.21 \
+        playwright>=1.40.0 \
+    && python3 -m playwright install chromium
+
+RUN npm install -g @mermaid-js/mermaid-cli@11.4.0 \
+    && printf '%s\n' \
+        '{"executablePath":"/usr/bin/chromium","args":["--no-sandbox","--disable-setuid-sandbox"]}' \
+        > /etc/puppeteer-no-sandbox.json \
+    && mv /usr/local/bin/mmdc /usr/local/bin/mmdc-real \
+    && printf '%s\n' \
+        '#!/usr/bin/env bash' \
+        'exec /usr/local/bin/mmdc-real -p /etc/puppeteer-no-sandbox.json "$@"' \
+        > /usr/local/bin/mmdc \
+    && chmod +x /usr/local/bin/mmdc
 
 WORKDIR /workspace
 

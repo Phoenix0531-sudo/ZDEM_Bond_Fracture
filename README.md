@@ -62,6 +62,12 @@ http://localhost:18080/vnc.html
 
 容器工作目录为 `/workspace`，当前项目目录会挂载到容器内。适合没有本地 Qt 桌面环境、需要隔离依赖，或需要在浏览器中查看 Qt 界面的场景。
 
+该镜像同时打包了软著和专利交底书辅助环境：
+
+- 软著材料工具挂载路径：`/skills/software-copyright-materials-src`
+- 专利交底书工具挂载路径：`/skills/patent-disclosure-skill-src`
+- 专利工具依赖包含 `python-docx`、`mammoth`、`python-pptx`、Playwright Chromium、Node.js、`mmdc` 和 Chromium，可在容器内生成交底书 Markdown、Word 及 mermaid 图示。
+
 ### 4.4 命令行批处理模式 (CLI Mode)
 
 高级批处理入口需要显式添加 `--cli`。适合服务器端大规模数据自动化处理。
