@@ -1,57 +1,113 @@
-# ZDEM 离散元损伤演化量化分析系统
-### Quantitative Analysis System for ZDEM Bond Fracture Damage
+# ZDEM Bond Fracture Damage Analysis
 
-[![Python 3.9+](https://img.shields.io/badge/Python-3.9+-blue.svg)](https://www.python.org/)
-[![Numpy Vectorized](https://img.shields.io/badge/Engine-Numpy--Vectorized-orange.svg)](https://numpy.org/)
-[![UI Professional](https://img.shields.io/badge/UI-PyQtGraph--Accelerated-green.svg)](https://github.com/pyqtgraph/pyqtgraph)
+面向 ZDEM 离散元模拟输出数据的粘结破裂损伤分析工具。
 
-## 1. 项目定位 (Overview)
-本项目是专为 **ZDEM (离散元法)** 研制的高性能损伤分析与工程可视化框架。系统旨在解决大规模离散元模拟输出文件 (`.dat`) 的高效解析与后处理问题，实现了对岩石试件受压过程中“微观粘结破裂”与“宏观变形演化”的同步追踪、定量解算与高通量可视化，为地质工程与岩石力学研究提供可靠的数据溯源工具。
+本项目读取 ZDEM 导出的 `all_*_ini.dat` 基准文件和 `all_*.dat` 演化文件，解析颗粒与粘结关系，计算全局或局部区域的粘结损伤指标，并提供 Qt 桌面界面、命令行批处理和 Docker/noVNC 浏览器运行环境。
 
-## 2. 理论基础 (Theoretical Framework)
-本系统基于连续损伤力学在离散系统中的等效映射原理。局部感兴趣区域 (Region of Interest, ROI) 的标量损伤变量 $\omega$ 定义为：
+## 功能概览
 
-$$\omega = 1 - \frac{N_{current}}{N_{base}}$$
+- 数据扫描：识别基准步 `all_*_ini.dat` 和后续演化步 `all_*.dat`。
+- 数据解析：读取颗粒坐标、半径、颜色组别和粘结端点关系，并按配置过滤墙体颗粒。
+- 全局损伤：输出累计断裂、新增断裂、损伤率、损伤增量和损伤增长率。
+- ROI 分析：在 Qt 窗口中框选区域，计算局部颗粒与内部粘结损伤。
+- 时序回放：按时间步展示颗粒变形过程。
+- 运行方式：支持本地 Qt GUI、CLI 批处理、Docker Compose + noVNC 浏览器桌面。
 
-其中，$N_{base}$ 为该区域在初始基准步（加载前）的有效粘结总数；$N_{current}$ 为目标时间步该空间域内依然存活的有效粘结总数。系统通过对基准拓扑与当前拓扑求差集，精准界定局部损伤劣化程度。
+## 数据约定
 
-## 3. 核心技术架构 (Core Architecture)
+数据目录需要包含以下文件：
 
-### 3.1 双图层低延迟渲染引擎 (Dual-Layer Rendering Engine)
-针对海量颗粒（数万至十万级）的局部交互式分析，系统重构了底层渲染渲染管线。提出并实现了 **Layer Splitting (图层分离)** 架构：底层承载全量颗粒的静态空间分布，前景切片动态渲染用户框选的高亮子集。该架构将 UI 事件的更新复杂度从 $O(N)$ 严格降维至 $O(n)$，彻底规避了内存抖动，保证了大尺度模型交互分析的毫秒级响应。
+- `all_*_ini.dat`：基准文件。程序会按文件名中的数字步长排序，并选取最后一个基准文件。
+- `all_*.dat`：演化文件。程序只处理步长大于基准步的文件。
 
-### 3.2 学术级数据溯源机制 (Academic Traceability)
-系统内建标准 `logging` 日志中枢，支持控制台与本地 `.log` 文件的双路同步持久化。针对空间局部损伤的提取，导出的 CSV 数据报告强制封装分析元数据（Metadata），包含但不限于：“空间物理边界系坐标 (Bounding Box)”、“时间步长”、“命中颗粒 ID 向量”。该机制确保了后续论文图表与分析结果的绝对可复现性。
+解析器依赖 ZDEM 文件中的 `ball data` 和 `bond data` 区块：
 
-### 3.3 无人值守批处理接口 (Headless Batch Processing)
-为适配高性能计算集群 (HPC) 的数据处理需求，系统深度集成了标准化命令行接口 (CLI)。支持“交互式引导”与“CLI 静默执行”双向分发逻辑。研究人员可轻易将其集成于 Shell 自动化脚本中，实现大规模参数敏感性分析序列的通宵批量挂载处理。
+- `ball data` 行默认读取 `id`、`x`、`y`、`radius`、`color`。
+- `bond data` 行默认读取两个颗粒 ID 作为粘结端点。
+- `wall` 相关区块会被跳过。
+- 默认墙体颜色组别为 `1` 和 `5`，见 `core/config.py`。
 
-### 3.4 物理约束与参数解耦 (Configuration Decoupling)
-通过引入全局配置管理模块 (`core/config.py`)，系统实现了物理约束条件与核心算法的彻底解耦。无论是改变标准试样的空间尺度（如 $9000 \times 15000$ 标距），还是调整刚性加载板及围压边界的 `Color ID` 拦截规则，均可通过修改统一的配置参数实现全局重载，无需侵入核心业务代码。
+## 项目结构
 
-## 4. 快速部署 (Quick Start)
+```text
+.
+├── main.py                         # GUI/CLI 入口
+├── core/
+│   ├── config.py                   # 物理参数、解析规则和 UI 参数
+│   ├── parser.py                   # ZDEM 数据扫描与解析
+│   └── calculator.py               # 粘结损伤计算与 CSV 输出
+├── visualizer/
+│   ├── main_window.py              # 主控 Qt 界面
+│   ├── selection_view.py           # ROI 框选分析窗口
+│   └── playback_view.py            # 时序回放窗口
+├── docker/softcopyright/           # Docker/noVNC 与文档生成辅助环境
+├── .devcontainer/                  # VS Code Dev Container 配置
+├── scripts/check.ps1               # 轻量质量检查入口
+├── requirements.txt                # Python 运行依赖
+└── compose.yaml                    # Docker Compose 运行入口
+```
 
-### 4.1 环境依赖
-推荐使用 Python 3.9 及以上版本。在项目根目录下执行以下命令配置运行环境：
-```bash
+`软件著作权申请资料/`、`outputs/`、`test data/`、`results/` 和日志文件属于生成物、交付材料或本地数据，默认不纳入版本控制。
+
+## 本地安装
+
+推荐 Python 3.9 及以上版本。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 4.2 本地运行 (Local Run)
+Linux/macOS 环境中可按等价方式创建虚拟环境并安装依赖。
 
-默认启动 Qt 主界面，适合桌面端交互分析：
-```bash
+## 运行方式
+
+### 1. Qt 主界面
+
+```powershell
 python main.py
 ```
 
-主界面提供数据目录选择、数据扫描、全局损伤曲线与 CSV 导出、ROI 区域分析、时序回放和结果目录查看。数据目录需包含 ZDEM 输出的 `all_*_ini.dat` 基准文件和 `all_*.dat` 演化文件。
+主界面支持：
 
-### 4.3 Docker / noVNC 运行
+- 选择 ZDEM 数据目录；
+- 扫描基准文件和演化文件；
+- 生成全局损伤曲线和 CSV；
+- 打开 ROI 分析窗口；
+- 打开时序回放窗口；
+- 查看结果目录。
 
-项目已提供 Docker Compose 环境，可在容器内运行 Qt 程序，并通过浏览器访问 noVNC 桌面：
+### 2. CLI 批处理
 
-```bash
-docker compose up -d
+CLI 模式需要显式添加 `--cli`。
+
+```powershell
+# 全局损伤时序分析，输出 damage_evolution.csv
+python main.py --cli -d "D:\path\to\data" -m 0 -g ALL
+
+# 打开指定步长的 ROI 分析窗口
+python main.py --cli -d "D:\path\to\data" -m 1 -s 18000 -g ALL
+
+# 打开时序回放窗口
+python main.py --cli -d "D:\path\to\data" -m 2 -g ALL
+```
+
+常用参数：
+
+- `--cli`：启用命令行模式；不加时默认进入 Qt 主界面。
+- `-d, --data_dir`：ZDEM 数据目录。
+- `-m, --mode`：运行模式，`0` 为全局损伤批处理，`1` 为 ROI 分析，`2` 为时序回放。
+- `-g, --group`：颗粒颜色组别，默认 `ALL`。
+- `-s, --step`：模式 `1` 使用的目标时间步。
+
+### 3. Docker/noVNC
+
+项目提供 Docker Compose 环境，可在容器中运行 Qt 程序，并通过浏览器访问 noVNC 桌面。
+
+```powershell
+docker compose up -d --build
 ```
 
 启动后访问：
@@ -60,51 +116,89 @@ docker compose up -d
 http://localhost:18080/vnc.html
 ```
 
-容器工作目录为 `/workspace`，当前项目目录会挂载到容器内。适合没有本地 Qt 桌面环境、需要隔离依赖，或需要在浏览器中查看 Qt 界面的场景。
+容器工作目录为 `/workspace`，当前项目目录会挂载到容器内。该环境适合没有本地 Qt 桌面依赖、希望隔离 Python/Qt 依赖，或需要通过浏览器操作桌面界面的场景。
 
-该镜像同时打包了软著和专利交底书辅助环境：
+当前 `compose.yaml` 还会挂载 `${USERPROFILE}/.codex/skills/...` 下的本机辅助工具目录。这是 Codex/Windows 交付环境假设，用于软著与专利材料生成；它不是核心损伤分析流程的必需条件。若本机没有这些目录，可先移除或调整对应 `volumes` 条目，再启动核心分析环境。
 
-- 软著材料工具挂载路径：`/skills/software-copyright-materials-src`
-- 专利交底书工具挂载路径：`/skills/patent-disclosure-skill-src`
-- 专利工具依赖包含 `python-docx`、`mammoth`、`python-pptx`、Playwright Chromium、Node.js、`mmdc` 和 Chromium，可在容器内生成交底书 Markdown、Word 及 mermaid 图示。
+## 输出结果
 
-### 4.4 命令行批处理模式 (CLI Mode)
+全局损伤分析默认输出到数据目录：
 
-高级批处理入口需要显式添加 `--cli`。适合服务器端大规模数据自动化处理。
-```bash
-# 模式 0 (全局损伤时序演化批处理，静默导出全时序 CSV)
-python main.py --cli -d "/path/to/data_dir" -m 0 -g ALL
-
-# 模式 1 (直达特定时间步，进行空间局部 ROI 截取分析)
-python main.py --cli -d "/path/to/data_dir" -m 1 -s 18000
-
-# 模式 2 (打开时序回放窗口)
-python main.py --cli -d "/path/to/data_dir" -m 2 -g ALL
+```text
+results/damage_evolution.csv
 ```
 
-常用参数：
-- `--cli`：启用命令行模式；不加该参数时默认进入 Qt 主界面。
-- `-d, --data_dir`：ZDEM 数据目录。
-- `-m, --mode`：分析模式，`0` 为全局损伤批处理，`1` 为指定步长 ROI 分析，`2` 为时序回放。
-- `-g, --group`：颗粒颜色组别，默认 `ALL`。
-- `-s, --step`：模式 1 使用的目标时间步。
-
-## 5. 输出结果 (Outputs)
-
-全局损伤分析结果默认写入数据目录下的 `results/damage_evolution.csv`。CSV 字段包括：
+字段说明：
 
 - `timestep`：时间步。
 - `n_base`：基准粘结数。
-- `n_current`：当前存活粘结数。
+- `n_alive`：当前仍存活的基准粘结数。
 - `n_broken`：累计断裂粘结数。
 - `newly_broken`：相邻时间步新增断裂粘结数。
 - `damage_rate`：累计损伤率。
 - `damage_delta`：相邻时间步损伤增量。
-- `damage_velocity`：按时间步归一化后的损伤增长率。
+- `damage_velocity`：按时间步间隔归一化的损伤增长率。
 - `is_peak_velocity`：是否为损伤增长率峰值时间步。
 
-## 6. 配置指南 (Configuration Guide)
-执行分析前，请核对 `core/config.py` 中的关键物理参数以适配当前计算模型：
-- **`CHAMBER_WIDTH` / `CHAMBER_HEIGHT`**：界定可视化的有效物理空间边界。
-- **`WALL_COLORS`**：定义非样本实体（如加载墙体）的标识集合，系统解析时将自动屏蔽该集合内的颗粒节点以消除边界噪音。
-- **`COORD_OUTLIER_THRESHOLD`**：设置坐标异常漂移的截断阈值，保障底层张量构建的内存安全。
+ROI 分析会在数据目录下输出：
+
+```text
+roi_report_step_<timestep>.csv
+```
+
+程序运行日志默认写入项目根目录：
+
+```text
+zdem_analysis.log
+```
+
+## 配置
+
+主要配置集中在 `core/config.py`：
+
+- `WALL_COLORS`：墙体或非样本颗粒颜色组别，默认 `{"1", "5"}`。
+- `SAMPLE_COLORS`：样本主体颜色参考集合。
+- `COORD_OUTLIER_THRESHOLD`：坐标异常值过滤阈值。
+- `CHAMBER_WIDTH` / `CHAMBER_HEIGHT`：可视化物理空间边界。
+- `WINDOW_WIDTH` / `WINDOW_HEIGHT`：ROI 和回放窗口尺寸。
+
+如需适配新的 ZDEM 数据格式，优先检查 `core/parser.py` 中的列读取逻辑，而不是直接修改损伤计算模块。
+
+## 质量检查
+
+快速检查当前代码是否可导入、可编译：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/check.ps1
+```
+
+等价的最小命令：
+
+```powershell
+python -m compileall -q main.py core visualizer
+python -c "import numpy, pyqtgraph; from PyQt5 import QtCore; from core.parser import scan_directory; from core.calculator import compute_damage_series; print('OK')"
+```
+
+GitHub Actions 会在推送和 Pull Request 中运行基础编译与核心模块导入检查。
+
+## 常见问题
+
+**启动 GUI 报 Qt 平台插件错误**
+
+本地系统缺少 Qt 图形依赖时，优先使用 Docker/noVNC 方式运行。
+
+**扫描不到数据**
+
+确认数据目录中存在 `all_*_ini.dat`，并且演化文件命名为 `all_*.dat`。演化文件的数字步长需要大于基准文件步长。
+
+**损伤率始终为 0**
+
+确认 `bond data` 区块被正确解析，并检查 `WALL_COLORS`、`target_group` 是否过滤掉了需要分析的颗粒或粘结。
+
+**结果文件没有出现在项目根目录**
+
+全局结果默认写入所选数据目录的 `results/` 子目录，不写入项目根目录。
+
+## 许可证
+
+本仓库采用专有软件许可。未获得授权前，不授予复制、分发、再许可或公开发布权限。详见 `LICENSE`。
