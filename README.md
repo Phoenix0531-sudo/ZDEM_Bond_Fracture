@@ -5,6 +5,7 @@
 [English](README.md) | [中文](README.zh-CN.md)
 
 ![CI](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml/badge.svg)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
 面向 ZDEM 离散元模拟输出数据的粘结破裂损伤分析工具。
 
@@ -208,3 +209,7 @@ GitHub Actions 会在推送和 Pull Request 中运行基础编译与核心模块
 ## 许可证
 
 本仓库采用专有软件许可。未获得授权前，不授予复制、分发、再许可或公开发布权限。详见 `LICENSE`。
+
+## License
+
+[MIT](LICENSE) — free for commercial use with attribution.
