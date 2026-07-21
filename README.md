@@ -1,5 +1,11 @@
 # ZDEM Bond Fracture Damage Analysis
 
+**Bond fracture damage analysis and visualization for ZDEM**
+
+[English](README.md) | [中文](README.zh-CN.md)
+
+![CI](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml/badge.svg)
+
 面向 ZDEM 离散元模拟输出数据的粘结破裂损伤分析工具。
 
 本项目读取 ZDEM 导出的 `all_*_ini.dat` 基准文件和 `all_*.dat` 演化文件，解析颗粒与粘结关系，计算全局或局部区域的粘结损伤指标，并提供 Qt 桌面界面、命令行批处理和 Docker/noVNC 浏览器运行环境。
