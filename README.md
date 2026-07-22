@@ -1,26 +1,28 @@
 # ZDEM Bond Fracture
 
-**Bond damage time series + desktop / CLI for ZDEM**
+**Bond damage series analysis & visualization for ZDEM.**
 
 [English](README.md) | [中文](README.zh-CN.md)
 
-![CI](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml/badge.svg)
-![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
+[![CI](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml/badge.svg)](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
-Analyze **bond fracture / damage** evolution from ZDEM outputs: scan directories, parse baseline and timesteps, compute damage series, export CSV, and inspect in a Qt desktop UI (CLI retained for batch servers).
+Bond damage series analysis & visualization for ZDEM.
 
-## Why this exists
+Core + visualizer + CLI/desktop paths.
 
-Bond-level damage is hard to eyeball from raw dumps. This tool turns directories of frames into damage curves and optional visualization.
 
 ## Features
 
-- Directory scan + timestep parse (`core/parser.py`)
-- Damage series computation + CSV export (`core/calculator.py`)
-- Default **Qt GUI**; `--cli` for headless batch
-- Logging to console and file
+- 💥 Bond fracture / damage series tools
+- 🖼️ Visualizer package
+- 🐳 Optional docker helpers
+- ✅ CI + tests
 
-## Install
+## Get started
+
+### Install
 
 ```bash
 git clone https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture.git
@@ -28,19 +30,17 @@ cd ZDEM_Bond_Fracture
 pip install -r requirements.txt
 ```
 
-## Usage
+### Usage
 
 ```bash
-python main.py              # GUI
-python main.py --cli ...    # batch flags per --help
+# see core/ and visualizer/ entries
+pytest tests/
 ```
 
 ## Project layout
 
 ```
-main.py
-core/                 # parser, calculator
-visualizer/
+core/  visualizer/  docker/  scripts/
 tests/
 ```
 
@@ -57,6 +57,11 @@ tests/
 | [ZDEM_Model_Editor](https://github.com/Phoenix0531-sudo/ZDEM_Model_Editor) | Model file visual editor |
 | [ZDEM_Archiver](https://github.com/Phoenix0531-sudo/ZDEM_Archiver) | Purge / archive bulky simulation dumps |
 | [ZDEM3D_WEB](https://github.com/Phoenix0531-sudo/ZDEM3D_WEB) | CAE cloud UI (Django + React + VTK.js) |
+
+## Notes
+
+Post-process damage analytics for bonded DEM packs.
+
 ## License
 
-MIT. Free for commercial use with attribution. See [LICENSE](LICENSE).
+MIT. Free for commercial use with attribution where applicable. See [LICENSE](LICENSE).
