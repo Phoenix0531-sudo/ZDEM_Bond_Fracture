@@ -13,24 +13,28 @@ Post-process **broken-bond / damage evolution** from ZDEM-style outputs. Split i
 
 ![ZDEM Bond Fracture](docs/screenshots/preview.png)
 
-## Layout
+## Features
 
-```
-core/          # damage series analytics
-visualizer/    # plotting / UI helpers
-docker/        # packaging
-scripts/ tests/
-```
+- **Mode 0 · Batch**: full-series solve over a data directory, emitting `results/damage_evolution.csv` (alive/broken bond counts, damage velocity with peak flags).
+- **Mode 1 · ROI interaction**: single-step bond-topology comparison for a chosen timestep (PyQtGraph selection window).
+- **Mode 2 · Playback**: animated replay of the full damage evolution.
+- Bare `python main.py` launches the Qt desktop app; `--cli` serves server-side batch runs.
+
+## Data format
+
+Drop ZDEM bond exports into a directory: `all_<step>_ini.dat` is the baseline (largest step wins) and `all_<step>.dat` are process steps. Each file must contain `... ball data` (columns: index id x y radius color) and `... bond data` (columns: id1 id2) sections; colors `1`/`5` are treated as walls and excluded.
 
 ## Install / run
 
 ```bash
-git clone https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture.git
-cd ZDEM_Bond_Fracture
 pip install -r requirements.txt
-# see core/ and visualizer/ entry modules
+python main.py                       # Qt desktop app
+python main.py --cli -d <data_dir> -m 0    # batch -> damage_evolution.csv
+python main.py --cli -d <data_dir> -m 2    # playback view
 pytest tests/
 ```
+
+Tests cover bond-endpoint mapping, line packing, directory scanning, and an end-to-end batch pipeline (synthetic dataset -> CLI mode 0 -> CSV value assertions).
 
 Complements [ZDEM Damage Thresholds](https://github.com/Phoenix0531-sudo/ZDEM_Damage_Thresholds) (threshold/energy curves) and ParticleTracker (geometry picking).
 
