@@ -4,12 +4,14 @@
 
 [English](README.md) | [中文](README.zh-CN.md)
 
+[下载 Windows x64 单文件版](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest/download/ZDEM-Bond-Fracture-Windows-x64.exe)
+
 [![CI](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml/badge.svg)](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 `core/` 分析 + `visualizer/` 可视化，可选 `docker/` 打包。与 Damage Thresholds、ParticleTracker 互补。
 
-![ZDEM Bond Fracture](docs/screenshots/preview.png)
+![ZDEM Bond Fracture](docs/screenshots/desktop-p40.png)
 
 ## 第一次使用
 

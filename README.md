@@ -4,6 +4,8 @@
 
 [English](README.md) | [中文](README.zh-CN.md)
 
+[Download Windows x64 · standalone EXE](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest/download/ZDEM-Bond-Fracture-Windows-x64.exe)
+
 [![CI](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml/badge.svg)](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -11,7 +13,7 @@ Post-process **broken-bond / damage evolution** from ZDEM-style outputs. Split i
 
 ## Preview
 
-![ZDEM Bond Fracture](docs/screenshots/preview.png)
+![ZDEM Bond Fracture](docs/screenshots/desktop-p40.png)
 
 ## Features
 
