@@ -22,7 +22,7 @@ Post-process **broken-bond / damage evolution** from ZDEM-style outputs. Split i
 
 ## Data format
 
-Drop ZDEM bond exports into a directory: `all_<step>_ini.dat` is the baseline (largest step wins) and `all_<step>.dat` are process steps. Each file must contain `... ball data` (columns: index id x y radius color) and `... bond data` (columns: id1 id2) sections; colors `1`/`5` are treated as walls and excluded.
+Drop ZDEM bond exports into a directory: `all_<step>_ini.dat` is the baseline (largest step wins) and `all_<step>.dat` are process steps. Each file must contain `... ball data` (columns: index id x y radius color) and `... bond data` (columns: id1 id2) sections. With no color filter, all colors in the particle table are included. Separate wall tables are skipped.
 
 ## Install / run
 
@@ -33,6 +33,8 @@ python main.py --cli -d <data_dir> -m 0    # batch -> damage_evolution.csv
 python main.py --cli -d <data_dir> -m 2    # playback view
 pytest tests/
 ```
+
+On Windows, extract the distribution ZIP, double-click `ZDEM-Bond-Fracture.exe`, then choose 「打开示例」 to open the built-in example. Choose 「打开文件夹」 to analyze your own data. To build the ZIP locally, run `uv sync --frozen --extra dev --python 3.12`, `uv pip install pyinstaller`, and `pwsh -File scripts/build-windows.ps1`.
 
 Tests cover bond-endpoint mapping, line packing, directory scanning, and an end-to-end batch pipeline (synthetic dataset -> CLI mode 0 -> CSV value assertions).
 

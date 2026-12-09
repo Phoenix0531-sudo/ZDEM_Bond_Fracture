@@ -1,89 +1,67 @@
-"""
-DEM 粘结损伤计算逻辑。
+"""Bond topology and damage reports shared by all three views."""
+import csv
+from dataclasses import dataclass, fields, replace
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-包含粘结端点坐标映射、全局/局部损伤率计算等核心数学逻辑。
-"""
-
-from __future__ import annotations
-
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
 import numpy as np
-
-if TYPE_CHECKING:
-    from core.parser import BaselineData, ParsedTimestep
-
-# ---------------------------------------------------------------------------
-#  核心映射逻辑
-# ---------------------------------------------------------------------------
-
-def build_bond_endpoint_coords(
-    bond_pairs: 'np.ndarray',
-    particle_xy: 'np.ndarray',
-    id_to_index: dict[int, int]
-) -> 'tuple[np.ndarray, np.ndarray, np.ndarray]':
-    """
-    根据粘结 ID 对映射到坐标。
-    返回: (xy1, xy2, valid_mask)
-    """
-    n: int = len(bond_pairs)
-    if n == 0:
-        return (np.empty((0, 2), dtype=np.float64),
-                np.empty((0, 2), dtype=np.float64),
-                np.zeros(0, dtype=bool))
-
-    valid: 'np.ndarray' = np.ones(n, dtype=bool)
-    idx1: 'np.ndarray' = np.empty(n, dtype=np.int64)
-    idx2: 'np.ndarray' = np.empty(n, dtype=np.int64)
-
-    # 预先转换为 list 以消除循环内 Numpy 索引导致的 Any 警告
-    bp_list = cast(list[list[int]], bond_pairs.tolist())
-
-    for i, row in enumerate(bp_list):
-        a: int = row[0]
-        b: int = row[1]
-        try:
-            v_a = id_to_index[a]
-            v_b = id_to_index[b]
-            idx1[i] = v_a
-            idx2[i] = v_b
-        except KeyError:
-            valid[i] = False
-            # 填入 0 只是为了占位，最终会通过 valid 过滤掉
-            idx1[i] = 0
-            idx2[i] = 0
-
-    if not np.any(valid):
-        return (np.empty((0, 2), dtype=np.float64), 
-                np.empty((0, 2), dtype=np.float64), 
-                valid)
-
-    # 关键修复：只对 valid 为 True 的部分进行坐标映射，彻底杜绝 np.empty 内存垃圾
-    return particle_xy[idx1[valid]], particle_xy[idx2[valid]], valid
+from core.parser import iter_bond_sets
 
 
-def bonds_to_line_data(xy1: 'np.ndarray', xy2: 'np.ndarray') -> 'tuple[np.ndarray, np.ndarray]':
-    """
-    将两端坐标转换为 pyqtgraph PlotCurveItem (connect='pairs') 所需的 x, y 数组。
-    """
-    n: int = len(xy1)
-    if n == 0:
-        return np.array([], dtype=np.float64), np.array([], dtype=np.float64)
-
-    res_xy: 'np.ndarray' = np.empty((n * 2, 2), dtype=np.float64)
-    res_xy[0::2] = xy1
-    res_xy[1::2] = xy2
-    return res_xy[:, 0], res_xy[:, 1]
+def export_series(directory, group, baseline, frames):
+    rows = analyze_directory(directory, group, baseline, frames)
+    output = Path(directory) / 'results' / 'damage_evolution.csv'
+    save_damage_csv(rows, output)
+    return rows, output
 
 
-# ---------------------------------------------------------------------------
-#  损伤计算
-# ---------------------------------------------------------------------------
+def build_bond_endpoint_coords(bond_pairs, particle_xy, id_to_index):
+    indices = np.array([[id_to_index.get(a, -1), id_to_index.get(b, -1)]
+                        for a, b in bond_pairs.tolist()], dtype=np.intp).reshape(-1, 2)
+    valid = (indices >= 0).all(axis=1)
+    a, b = indices[valid].T
+    return particle_xy[a], particle_xy[b], valid
+
+
+def bonds_to_line_data(xy1, xy2):
+    lines = np.stack((xy1, xy2), axis=1).reshape(-1, 2)
+    return lines[:, 0], lines[:, 1]
+
+
+def filter_particles_in_rect(p_xy, rect):
+    a, b = np.array(rect).reshape(2, 2)
+    return ((p_xy >= np.minimum(a, b)) & (p_xy <= np.maximum(a, b))).all(axis=1)
+
+
+def filter_bonds_in_rect(xy1, xy2, rect):
+    return filter_particles_in_rect(xy1, rect) & filter_particles_in_rect(xy2, rect)
+
+
+def bond_set(bonds):
+    return {(a, b) if a < b else (b, a) for a, b in bonds.tolist() if a != b}
+
+
+def compute_broken_bonds(baseline_bonds, current_bonds):
+    return bond_set(baseline_bonds) - bond_set(current_bonds)
+
+
+class BondIndex:
+    def __init__(self, bonds):
+        self.neighbors = {}
+        pairs = bonds if isinstance(bonds, set) else bond_set(bonds)
+        for a, b in pairs:
+            self.neighbors.setdefault(a, set()).add(b)
+
+    def count(self, ids):
+        return sum(len(neighbors & ids) for pid in ids if (neighbors := self.neighbors.get(pid)))
+
+
+def count_internal_bonds(bonds, id_set):
+    return BondIndex(bonds).count(id_set)
+
 
 @dataclass(frozen=True)
 class DamageRow:
-    """单个时间步的全局损伤指标。"""
-
     timestep: int
     n_base: int
     n_alive: int
@@ -94,170 +72,57 @@ class DamageRow:
     damage_velocity: float
     is_peak_velocity: bool = False
 
-def filter_bonds_in_rect(
-    xy1: 'np.ndarray',
-    xy2: 'np.ndarray',
-    rect: tuple[float, float, float, float]
-) -> 'np.ndarray':
-    """
-    高效过滤出两端都在矩形内的粘结。
-    rect = (x_min, y_min, x_max, y_max)
-    """
-    if len(xy1) == 0:
-        return np.zeros(0, dtype=bool)
 
-    x_lo, x_hi = min(rect[0], rect[2]), max(rect[0], rect[2])
-    y_lo, y_hi = min(rect[1], rect[3]), max(rect[1], rect[3])
-
-    mask1: 'np.ndarray' = (xy1[:, 0] >= x_lo) & (xy1[:, 0] <= x_hi) & \
-                          (xy1[:, 1] >= y_lo) & (xy1[:, 1] <= y_hi)
-    mask2: 'np.ndarray' = (xy2[:, 0] >= x_lo) & (xy2[:, 0] <= x_hi) & \
-                          (xy2[:, 1] >= y_lo) & (xy2[:, 1] <= y_hi)
-    return mask1 & mask2
+def analyze_directory(directory, group, baseline, frames):
+    return _damage(bond_set(baseline.bond_pairs), iter_bond_sets(directory, frames, group))
 
 
-def compute_broken_bonds(
-    baseline_bonds: 'np.ndarray',
-    current_bonds: 'np.ndarray'
-) -> set[tuple[int, ...]]:
-    """
-    计算从基准到当前时间步消失的粘结（断裂粘结）。
-    返回 ID 集合。
-    """
-    def _to_set(bonds: 'np.ndarray') -> set[tuple[int, ...]]:
-        if len(bonds) == 0:
-            return set()
-        # 排序 ID 以确保 (1,2) == (2,1)
-        s: 'np.ndarray' = np.sort(bonds, axis=1)
-        # 明确转换 tolist() 结果类型以消除 Any 警告
-        raw_list = cast(list[list[int]], s.tolist())
-        return {tuple(row) for row in raw_list}
-
-    b_set = _to_set(baseline_bonds)
-    c_set = _to_set(current_bonds)
-    return b_set - c_set
+def compute_damage_series(baseline, timesteps):
+    return _damage(bond_set(baseline.bond_pairs),
+                   ((frame.timestep, bond_set(frame.bond_pairs)) for frame in timesteps))
 
 
-def compute_damage_series(
-    baseline: 'BaselineData',
-    timesteps: list['ParsedTimestep']
-) -> list[DamageRow]:
-    """
-    计算全时序的损伤演化数据。
-    返回带累计损伤、新增断裂和损伤增长率的时序指标。
-    """
-    n_base: int = len(baseline.bond_pairs)
-    if n_base == 0:
+def _damage(initial, frames):
+    if not initial:
         return []
-
-    res: list[DamageRow] = []
-    b_set: 'np.ndarray' = np.sort(baseline.bond_pairs, axis=1)
-    b_tuples: set[tuple[int, ...]] = {tuple(row) for row in cast(list[list[int]], b_set.tolist())}
-
-    prev_broken = 0
-    prev_rate = 0.0
-    prev_step: int | None = None
-
-    for ts in timesteps:
-        c_set: 'np.ndarray' = np.sort(ts.bond_pairs, axis=1)
-        c_tuples: set[tuple[int, ...]] = {tuple(row) for row in cast(list[list[int]], c_set.tolist())}
-
-        n_alive: int = len(c_tuples & b_tuples)
-        n_broken: int = len(b_tuples - c_tuples)
-        rate: float = n_broken / n_base
-        newly_broken = max(0, n_broken - prev_broken)
-        damage_delta = max(0.0, rate - prev_rate)
-
-        if prev_step is None:
-            velocity = 0.0
-        else:
-            step_delta = max(1, ts.timestep - prev_step)
-            velocity = damage_delta / step_delta
-
-        res.append(DamageRow(
-            timestep=ts.timestep,
-            n_base=n_base,
-            n_alive=n_alive,
-            n_broken=n_broken,
-            newly_broken=newly_broken,
-            damage_rate=rate,
-            damage_delta=damage_delta,
-            damage_velocity=velocity,
-        ))
-
-        prev_broken = n_broken
-        prev_rate = rate
-        prev_step = ts.timestep
-
-    if res:
-        peak_idx = max(range(len(res)), key=lambda i: res[i].damage_velocity)
-        res[peak_idx] = DamageRow(
-            timestep=res[peak_idx].timestep,
-            n_base=res[peak_idx].n_base,
-            n_alive=res[peak_idx].n_alive,
-            n_broken=res[peak_idx].n_broken,
-            newly_broken=res[peak_idx].newly_broken,
-            damage_rate=res[peak_idx].damage_rate,
-            damage_delta=res[peak_idx].damage_delta,
-            damage_velocity=res[peak_idx].damage_velocity,
-            is_peak_velocity=True,
-        )
-
-    return res
+    rows, previous, step = [], initial, None
+    n_base = len(initial)
+    for timestep, bonds in frames:
+        if step is not None and timestep <= step:
+            raise ValueError('时间步必须按先后顺序排列，且不能重复。')
+        alive = initial & bonds
+        broken = n_base - len(alive)
+        newly = len(previous - alive)
+        delta = max(0, len(previous) - len(alive)) / n_base
+        velocity = delta / (timestep - step) if step is not None else 0.0
+        rows.append(DamageRow(timestep, n_base, len(alive), broken, newly,
+                              broken / n_base, delta, velocity))
+        previous, step = alive, timestep
+    if rows:
+        peak = max(range(len(rows)), key=lambda i: rows[i].damage_velocity)
+        if rows[peak].damage_velocity > 0:
+            rows[peak] = replace(rows[peak], is_peak_velocity=True)
+    return rows
 
 
-def save_damage_csv(rows: list[DamageRow], out_path: str) -> None:
-    """保存损伤演化数据。"""
-    import csv
-    with open(out_path, 'w', encoding='utf-8', newline='') as f:
-        writer = csv.writer(f)
-        writer.writerow([
-            'timestep',
-            'n_base',
-            'n_alive',
-            'n_broken',
-            'newly_broken',
-            'damage_rate',
-            'damage_delta',
-            'damage_velocity',
-            'is_peak_velocity',
-        ])
+def write_csv(out_path, rows, encoding='utf-8'):
+    path = Path(out_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    file = NamedTemporaryFile(dir=path.parent, encoding=encoding, newline='', mode='w', delete=False)
+    temporary = Path(file.name)
+    try:
+        with file:
+            csv.writer(file).writerows(rows)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def save_damage_csv(rows, out_path):
+    def records():
+        yield [field.name for field in fields(DamageRow)]
         for row in rows:
-            writer.writerow([
-                row.timestep,
-                row.n_base,
-                row.n_alive,
-                row.n_broken,
-                row.newly_broken,
-                f'{row.damage_rate:.8f}',
-                f'{row.damage_delta:.8f}',
-                f'{row.damage_velocity:.12f}',
-                int(row.is_peak_velocity),
-            ])
-
-
-# ---------------------------------------------------------------------------
-#  区域分析逻辑 (Mode 1 核心)
-# ---------------------------------------------------------------------------
-
-def filter_particles_in_rect(p_xy: np.ndarray, rect: tuple[float, float, float, float]) -> np.ndarray:
-    """找出落入矩形选区的颗粒索引。rect: (x_min, y_min, x_max, y_max)"""
-    x1, y1, x2, y2 = rect
-    mask = (p_xy[:, 0] >= x1) & (p_xy[:, 0] <= x2) & \
-           (p_xy[:, 1] >= y1) & (p_xy[:, 1] <= y2)
-    return mask
-
-
-def count_internal_bonds(bonds: np.ndarray, id_set: set[int]) -> int:
-    """
-    统计完全落在 ID 集合内的粘结数量（即两端颗粒 ID 都在选区内）。
-    """
-    if bonds.size == 0:
-        return 0
-    # 逻辑：id1 in set AND id2 in set
-    count = 0
-    # 为加速，由于 bonds 是 numpy 数组，直接遍历提取
-    for row in bonds:
-        if row[0] in id_set and row[1] in id_set:
-            count += 1
-    return count
+            yield (row.timestep, row.n_base, row.n_alive, row.n_broken, row.newly_broken,
+                   f'{row.damage_rate:.8f}', f'{row.damage_delta:.8f}', f'{row.damage_velocity:.12f}',
+                   int(row.is_peak_velocity))
+    write_csv(out_path, records())

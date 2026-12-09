@@ -9,7 +9,8 @@ authors = [{ name = "Phoenix0531-sudo" }]
 dependencies = [
     "numpy>=1.20.0",
     "pyqtgraph>=0.13.0",
-    "PyQt5>=5.15.0"
+    "PyQt5>=5.15.0",
+    "PyQt5-Qt5==5.15.2; sys_platform == 'win32'"
 ]
 
 [project.optional-dependencies]
@@ -21,6 +22,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["core*", "visualizer*"]
+
+[tool.setuptools.package-data]
+visualizer = ["assets/*.png", "assets/biaxial-p40.zip"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

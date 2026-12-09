@@ -1,183 +1,93 @@
-"""
-时序回放分析窗口 (形态锁定版)。
+"""Replay particle positions with the same damage figures as the batch report."""
+from functools import lru_cache
 
-1. 竖向比例锁定：固定窗口为 650x1000 竖长形态。
-2. 平滑回放：同步位移、半径与损伤。
-3. 极致纯净：无网格、白底。
-"""
+from pyqtgraph.Qt import QtCore, QtWidgets as Qt
 
-from __future__ import annotations
-
-from typing import TYPE_CHECKING, Optional, Any
-
-import numpy as np
-import pyqtgraph as pg
-from pyqtgraph.Qt import QtCore, QtWidgets
-from core.config import AppConfig
-
-# 全局基础配置
-pg.setConfigOption('background', 'w')
-pg.setConfigOption('foreground', 'k')
-pg.setConfigOption('antialias', True)
-
-if TYPE_CHECKING:
-    from core.parser import BaselineData, ParsedTimestep
+from core.parser import parse_timestep
+from visualizer.selection_view import dots, draw_particles, specimen_plot
+from visualizer.theme import card
 
 
-class PlaybackWindow(QtWidgets.QMainWindow):
-    """时序回放播放器 — 形态锁定版。"""
-
-    # 属性类型显式注解
-    _baseline: BaselineData
-    _timesteps: list[ParsedTimestep]
-    _label: QtWidgets.QLabel
-    _pw: pg.PlotWidget
-    _scatter: pg.ScatterPlotItem
-    _slider: QtWidgets.QSlider
-    _timer: QtCore.QTimer
-    _play_btn: QtWidgets.QPushButton
-    _speed_box: QtWidgets.QSpinBox
-
-    def __init__(self, baseline: BaselineData, timesteps: list[ParsedTimestep]):
+class PlaybackWindow(Qt.QMainWindow):
+    def __init__(self, frames, directory, group, rows):
         super().__init__()
-        self.setWindowTitle('动态变形回放 (Playback)')
-        
-        # 尺寸严格锁定 (使用配置)
-        self.setFixedSize(AppConfig.WINDOW_WIDTH, AppConfig.WINDOW_HEIGHT)
+        self.setWindowTitle('颗粒运动回放')
+        self.resize(680, 740)
 
-        # 数据缓存
-        self._baseline = baseline
-        self._timesteps = timesteps
-        self._timer = QtCore.QTimer(self)
-        self._timer.timeout.connect(self._advance_frame)
-        
-        self._init_ui()
+        @lru_cache(maxsize=4)
+        def load(index):
+            step, name = frames[index]
+            return parse_timestep(directory / name, step, group)
 
-    def _init_ui(self) -> None:
-        central = QtWidgets.QWidget()
+        self.frame = load
+        self.rows = rows
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self.advance)
+        central, layout = card()
         self.setCentralWidget(central)
-        lay = QtWidgets.QVBoxLayout(central)
-        lay.setContentsMargins(10, 10, 10, 10)
-
-        # 1. 顶部状态
-        self._label = QtWidgets.QLabel('准备...')
-        self._label.setFixedHeight(30)
-        self._label.setStyleSheet('font-family: Arial; font-weight: bold; color: #2C3E50;')
-        lay.addWidget(self._label)
-
-        # 2. 交互式绘图区 (形态锁定)
-        self._pw = pg.PlotWidget()
-        self._pw.setAspectLocked(True)
-        self._pw.showGrid(x=False, y=False) # 纯净白底
-        self._pw.setMouseEnabled(x=True, y=True)
-        # 物理空间限位 (动态计算)
-        p = AppConfig.LIMIT_PADDING
-        self._pw.setLimits(
-            xMin=-p, xMax=AppConfig.CHAMBER_WIDTH + p, 
-            yMin=-p, yMax=AppConfig.CHAMBER_HEIGHT + p
-        )
-        lay.addWidget(self._pw)
-
-        # 绘制实验舱物理边界
-        w, h = AppConfig.CHAMBER_WIDTH, AppConfig.CHAMBER_HEIGHT
-        self._pw.plot([0, w, w, 0, 0], [0, 0, h, h, 0], 
-                      pen=pg.mkPen('k', width=1.5))
-
-        # 动态轨迹层
-        self._scatter = pg.ScatterPlotItem(
-            pxMode=False,
-            brush=pg.mkBrush(200, 200, 200, 255),
-            pen=pg.mkPen(color='k', width=AppConfig.SCATTER_PEN_WIDTH)
-        )
-        self._pw.addItem(self._scatter)
-
-        # 4. 底部播放控制
-        panel = QtWidgets.QFrame()
-        panel.setFixedHeight(96)
-        p_lay = QtWidgets.QVBoxLayout(panel)
-        
-        self._slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        self._slider.setMinimum(0)
-        self._slider.setMaximum(len(self._timesteps) - 1)
-        self._slider.setTickPosition(QtWidgets.QSlider.TickPosition.TicksBelow)
-        self._slider.setTickInterval(max(1, len(self._timesteps) // 10))
-        self._slider.valueChanged.connect(self._on_slider_change)
-        p_lay.addWidget(self._slider)
-
-        controls = QtWidgets.QHBoxLayout()
-        prev_btn = QtWidgets.QPushButton("上一步")
-        self._play_btn = QtWidgets.QPushButton("播放")
-        next_btn = QtWidgets.QPushButton("下一步")
-        self._speed_box = QtWidgets.QSpinBox()
-        self._speed_box.setRange(50, 2000)
-        self._speed_box.setSingleStep(50)
-        self._speed_box.setValue(250)
-        self._speed_box.setSuffix(" ms")
-
-        prev_btn.clicked.connect(self._step_prev)
-        self._play_btn.clicked.connect(self._toggle_play)
-        next_btn.clicked.connect(self._step_next)
-        self._speed_box.valueChanged.connect(self._on_speed_changed)
-
-        controls.addWidget(prev_btn)
-        controls.addWidget(self._play_btn)
-        controls.addWidget(next_btn)
+        self.status = Qt.QLabel()
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        plot = specimen_plot()
+        self.particles = dots(plot, '#64748b')
+        layout.addWidget(plot, 1)
+        self.slider = Qt.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.slider.setRange(0, len(frames) - 1)
+        self.slider.valueChanged.connect(self.show_frame)
+        layout.addWidget(self.slider)
+        controls = Qt.QHBoxLayout()
+        previous = Qt.QPushButton('上一帧')
+        self.play = Qt.QPushButton('播放')
+        self.play.setCheckable(True)
+        following = Qt.QPushButton('下一帧')
+        previous.clicked.connect(lambda: self.step(-1))
+        following.clicked.connect(lambda: self.step(1))
+        self.play.toggled.connect(self.set_playing)
+        self.slider.sliderPressed.connect(lambda: self.play.setChecked(False))
+        for button in (previous, self.play, following):
+            button.setEnabled(len(frames) > 1)
+            controls.addWidget(button)
         controls.addStretch()
-        controls.addWidget(QtWidgets.QLabel("间隔"))
-        controls.addWidget(self._speed_box)
-        p_lay.addLayout(controls)
-        
-        lay.addWidget(panel)
+        speed = Qt.QSpinBox()
+        speed.setRange(50, 2000)
+        speed.setSingleStep(50)
+        speed.setValue(250)
+        speed.setSuffix(' ms')
+        speed.valueChanged.connect(self.timer.setInterval)
+        self.timer.setInterval(speed.value())
+        controls.addWidget(Qt.QLabel('每帧间隔'))
+        controls.addWidget(speed)
+        layout.addLayout(controls)
+        self.play.setChecked(len(frames) > 1)
+        self.show_frame(0)
+        plot.autoRange()
 
-        # 首次加载与对焦
-        self._on_slider_change(0)
-        self._pw.autoRange()
-
-    def _on_slider_change(self, idx: int) -> None:
-        """回放刷新。"""
-        if idx >= len(self._timesteps): return
-        
-        ts_data = self._timesteps[idx]
-        b_count = len(ts_data.bond_pairs)
-        b_base  = len(self._baseline.bond_pairs)
-        rate    = (b_base - b_count) / b_base if b_base > 0 else 0.0
-        
-        msg = f'Step: {ts_data.timestep:<8d} | 存活: {b_count:<6d} | 损伤: {rate:.4%}'
-        self._label.setText(msg)
-        
-        self._scatter.setData(
-            x=ts_data.particle_xy[:, 0],
-            y=ts_data.particle_xy[:, 1],
-            size=ts_data.particle_radii * 2
-        )
-
-    def _toggle_play(self) -> None:
-        """播放或暂停时间序列。"""
-        if self._timer.isActive():
-            self._timer.stop()
-            self._play_btn.setText("播放")
-        else:
-            self._timer.start(self._speed_box.value())
-            self._play_btn.setText("暂停")
-
-    def _on_speed_changed(self, value: int) -> None:
-        """播放中调整速度时立即生效。"""
-        if self._timer.isActive():
-            self._timer.start(value)
-
-    def _advance_frame(self) -> None:
-        """自动推进一帧，到末尾后循环。"""
-        if len(self._timesteps) == 0:
+    def show_frame(self, index):
+        try:
+            frame = self.frame(index)
+        except (OSError, ValueError, OverflowError):
+            self.play.setChecked(False)
+            self.particles.clear()
+            self.status.setText(f'无法读取第 {index + 1} 帧')
             return
-        next_idx = self._slider.value() + 1
-        if next_idx > self._slider.maximum():
-            next_idx = 0
-        self._slider.setValue(next_idx)
+        row = self.rows[index]
+        self.status.setText(f'时间步 {frame.timestep} · 存活粘结 {row.n_alive} 条 · 损伤率 {row.damage_rate:.2%}')
+        draw_particles(self.particles, frame)
 
-    def _step_prev(self) -> None:
-        """手动回退一帧。"""
-        self._slider.setValue(max(self._slider.minimum(), self._slider.value() - 1))
+    def set_playing(self, playing):
+        if playing:
+            self.timer.start()
+        else:
+            self.timer.stop()
+        self.play.setText('暂停' if playing else '播放')
 
-    def _step_next(self) -> None:
-        """手动前进一帧。"""
-        self._slider.setValue(min(self._slider.maximum(), self._slider.value() + 1))
+    def step(self, delta):
+        self.play.setChecked(False)
+        self.slider.setValue(self.slider.value() + delta)
+
+    def advance(self):
+        self.slider.setValue((self.slider.value() + 1) % (self.slider.maximum() + 1))
+
+    def closeEvent(self, event):
+        self.timer.stop()
+        super().closeEvent(event)
