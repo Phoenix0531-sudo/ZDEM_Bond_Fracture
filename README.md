@@ -54,6 +54,8 @@ Bonds are undirected. Global damage is the fraction of baseline bonds absent fro
 
 ## Reproduce and cite
 
+The [Windows distribution workflow](.github/workflows/windows-distribution.yml) runs the bundled example through both packaged executables. Manual runs produce verified downloads. A new version tag creates a draft release with those same files and their SHA-256 checksums.
+
 Run `uv sync --frozen --extra dev` followed by `uv run pytest -q`. Tests cover the bundled example counts, color filtering, desktop replay, report persistence, and the CLI export. To build both Windows artifacts, install PyInstaller in the environment and run `pwsh -File scripts/build-windows.ps1`.
 
 For a methods section, cite **ZDEM Bond Fracture, version 0.1.0**, the [versioned release](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/tag/v0.1.0), your ZDEM export source, baseline timestep, and any color filter or region bounds used. Source code is licensed under [MIT](LICENSE).

@@ -54,6 +54,8 @@ uv run python main.py --cli -d /path/to/zdem-exports -m 0
 
 ## 复现与引用
 
+[Windows 打包验证](.github/workflows/windows-distribution.yml)会分别用单文件 EXE 和 ZIP 中的程序运行内置算例，核对导出的 CSV。手动运行可下载验证过的产物；推送新版本标签会用同一批文件及其 SHA-256 校验值创建发布草稿。
+
 运行 `uv sync --frozen --extra dev` 和 `uv run pytest -q`，可验证内置示例的计数、颜色筛选、桌面回放、报告保存和 CLI 导出。构建 Windows 产物时，在环境中安装 PyInstaller，然后运行 `pwsh -File scripts/build-windows.ps1`。
 
 在论文方法部分引用时，请注明 **ZDEM Bond Fracture 0.1.0**、[对应发布版本](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/tag/v0.1.0)、ZDEM 导出来源、基准时间步，以及所用颜色筛选和选区坐标。源码采用 [MIT 许可](LICENSE)。
