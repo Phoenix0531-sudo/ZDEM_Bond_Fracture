@@ -1,14 +1,17 @@
-<p align="center"><img src="docs/brand/bond-fracture.svg" width="92" height="92" alt="ZDEM 粘结断裂分析标志"></p>
-<h1 align="center">ZDEM 粘结断裂分析</h1>
-<p align="center">从离散元模拟快照计算粘结损伤，追踪其演化并定位局部断裂。</p>
-
-[![P40 第 18,000 步，整体损伤率 37.70%，上部选区 40.59%。点击查看复现方法。](docs/screenshots/p40-hero.png)](docs/p40.md)
+<p align="center"><img src="docs/brand/banner.png" width="100%" alt="ZDEM 粘结断裂分析：全局损伤、区域分析与颗粒回放"></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="docs/p40.md">P40 复现说明</a> · <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest">下载 Windows 版</a></p>
 
-[![Windows x64](https://img.shields.io/badge/Windows-x64-315677)](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-397764)](LICENSE)
+<p align="center">
+  <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/tag/v0.1.0"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.0-347C79?logo=github"></a>
+  <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-47677E"></a>
+  <a href="pyproject.toml"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white"></a>
+  <a href="visualizer"><img alt="Qt desktop" src="https://img.shields.io/badge/Qt-desktop-477B66?logo=qt&logoColor=white"></a>
+  <a href="main.py"><img alt="Batch CLI" src="https://img.shields.io/badge/CLI-batch-456470"></a>
+  <a href="tests"><img alt="Test suite" src="https://img.shields.io/badge/tests-pytest-427784?logo=pytest&logoColor=white"></a>
+  <a href="CITATION.cff"><img alt="Cite this software" src="https://img.shields.io/badge/cite-CFF-806D53"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-567662"></a>
+</p>
 
 软件读取 ZDEM 导出的颗粒坐标和粘结端点，生成全局损伤曲线、局部断裂统计及 CSV 报告。可以沿加载序列查看粘结损伤，再进入同一时间步回放颗粒运动或框选局部区域。
 

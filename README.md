@@ -1,14 +1,17 @@
-<p align="center"><img src="docs/brand/bond-fracture.svg" width="92" height="92" alt="ZDEM Bond Fracture logo"></p>
-<h1 align="center">ZDEM Bond Fracture</h1>
-<p align="center">Measure bond damage across discrete-element simulation snapshots.</p>
-
-[![P40 at step 18,000. Global bond damage 37.70%; selected upper layers 40.59%. Open the worked example.](docs/screenshots/p40-hero.png)](docs/p40.md)
+<p align="center"><img src="docs/brand/banner.png" width="100%" alt="ZDEM Bond Fracture: global damage, regional analysis and particle replay"></p>
 
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="docs/p40.md">P40 case study</a> · <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest">Windows download</a></p>
 
-[![Windows x64](https://img.shields.io/badge/Windows-x64-315677)](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-397764)](LICENSE)
+<p align="center">
+  <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/tag/v0.1.0"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.0-347C79?logo=github"></a>
+  <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-47677E"></a>
+  <a href="pyproject.toml"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white"></a>
+  <a href="visualizer"><img alt="Qt desktop" src="https://img.shields.io/badge/Qt-desktop-477B66?logo=qt&logoColor=white"></a>
+  <a href="main.py"><img alt="Batch CLI" src="https://img.shields.io/badge/CLI-batch-456470"></a>
+  <a href="tests"><img alt="Test suite" src="https://img.shields.io/badge/tests-pytest-427784?logo=pytest&logoColor=white"></a>
+  <a href="CITATION.cff"><img alt="Cite this software" src="https://img.shields.io/badge/cite-CFF-806D53"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-567662"></a>
+</p>
 
 ZDEM Bond Fracture turns particle coordinates and bond endpoints from ZDEM exports into global damage curves, location-specific counts, and CSV reports. Follow bond loss through a loading sequence, then inspect the same timestep in the particle view or select a region for a local calculation.
 
