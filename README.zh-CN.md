@@ -1,6 +1,9 @@
 <p align="center"><img src="docs/brand/bond-fracture.svg" width="92" height="92" alt="ZDEM 粘结断裂分析标志"></p>
 <h1 align="center">ZDEM 粘结断裂分析</h1>
 <p align="center">从离散元模拟快照计算粘结损伤，追踪其演化并定位局部断裂。</p>
+
+[![P40 第 18,000 步，整体损伤率 37.70%，上部选区 40.59%。点击查看复现方法。](docs/screenshots/p40-hero.png)](docs/p40.md)
+
 <p align="center"><a href="README.md">English</a> · <a href="docs/p40.md">P40 复现说明</a> · <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest">下载 Windows 版</a></p>
 
 [![Windows x64](https://img.shields.io/badge/Windows-x64-315677)](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest)
@@ -11,16 +14,16 @@
 
 ## P40 双轴加载案例
 
-![P40 全局损伤曲线、最高损伤率和逐步统计表](docs/screenshots/desktop-p40.png)
+[![P40 全局损伤曲线、最高损伤率和逐步统计表，点击可看原图](docs/screenshots/desktop-p40.png)](docs/screenshots/desktop-p40.png)
 
 **全局分析。** 第 18,000 步，4,461 条初始粘结中有 1,682 条在当前快照缺失，损伤率为 **37.70%**。明细表给出各步的存活、断裂及新增断裂数。
 
 | 框选局部区域 | 颗粒运动回放 |
 | :--: | :--: |
-| <img src="docs/screenshots/p40-region.png" width="370" alt="第 18000 步，紫色矩形圈定试样上部的颗粒"> | <img src="docs/screenshots/p40-playback.png" width="370" alt="以 ZDEM 原色显示第 18000 步的颗粒形态"> |
+| <a href="docs/screenshots/p40-region.png"><img src="docs/screenshots/p40-region.png" width="370" alt="第 18,000 步试样上部框选区域，点击可看原图"></a> | <a href="docs/screenshots/p40-replay.gif"><img src="docs/screenshots/p40-replay.gif" width="370" alt="从第 10,800 步至第 18,000 步的十帧 P40 原色回放"></a> |
 | 同一步框选 **626 个颗粒**；两端均在选区内的 **1,483 条初始粘结**中有 **602 条缺失（40.59%）**。 | 保留 ZDEM 颗粒原色；可暂停或逐帧查看试样变形和粘结计数。 |
 
-内置数据包含第 10,000 步的基准帧和 10 个后续导出帧。[案例复现说明](docs/p40.md)记录了选区坐标、统计口径和核对值。
+在仓库根目录运行 `uv run python -m examples.p40_region`，可从内置快照重算两组损伤率。[案例复现说明](docs/p40.md)列出了选区坐标、计算口径和预期输出。
 
 ## 开始分析
 

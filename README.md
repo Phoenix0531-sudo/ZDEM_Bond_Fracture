@@ -1,6 +1,9 @@
 <p align="center"><img src="docs/brand/bond-fracture.svg" width="92" height="92" alt="ZDEM Bond Fracture logo"></p>
 <h1 align="center">ZDEM Bond Fracture</h1>
 <p align="center">Measure bond damage across discrete-element simulation snapshots.</p>
+
+[![P40 at step 18,000. Global bond damage 37.70%; selected upper layers 40.59%. Open the worked example.](docs/screenshots/p40-hero.png)](docs/p40.md)
+
 <p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="docs/p40.md">P40 case study</a> · <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest">Windows download</a></p>
 
 [![Windows x64](https://img.shields.io/badge/Windows-x64-315677)](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest)
@@ -11,16 +14,16 @@ ZDEM Bond Fracture turns particle coordinates and bond endpoints from ZDEM expor
 
 ## P40 biaxial loading
 
-![P40 desktop analysis showing the damage curve, maximum damage and timestep table](docs/screenshots/desktop-p40.png)
+[![P40 desktop damage curve and timestep table. Click for full resolution.](docs/screenshots/desktop-p40.png)](docs/screenshots/desktop-p40.png)
 
 **Global analysis.** At timestep 18,000, 1,682 of 4,461 baseline bonds are absent (**37.70%**). The desktop view shows the damage series and the number of newly missing baseline bonds at each sampled step.
 
 | Regional analysis | Particle replay |
 | :--: | :--: |
-| <img src="docs/screenshots/p40-region.png" width="370" alt="P40 timestep 18000 with a rectangular region selected across the upper specimen layers"> | <img src="docs/screenshots/p40-playback.png" width="370" alt="P40 particle replay paused at timestep 18000 in ZDEM colors"> |
+| <a href="docs/screenshots/p40-region.png"><img src="docs/screenshots/p40-region.png" width="370" alt="Inspect the selected upper layers at full resolution"></a> | <a href="docs/screenshots/p40-replay.gif"><img src="docs/screenshots/p40-replay.gif" width="370" alt="Ten exported P40 frames from step 10,800 through 18,000"></a> |
 | The rectangle contains **626 particles**. Of **1,483 baseline bonds** with both endpoints in the selection, **602 are absent (40.59%)**. | Replay uses ZDEM’s particle colors. Pause or step frame by frame to compare the deformation and bond counts. |
 
-The bundled case includes the timestep 10,000 baseline and ten exported frames. Bounds, counting rules, and expected values are in the [worked case study](docs/p40.md).
+Recompute both percentages from the bundled data with `uv run python -m examples.p40_region`. The [worked case study](docs/p40.md) gives the region bounds, counting rules and expected output.
 
 ## Run an analysis
 
