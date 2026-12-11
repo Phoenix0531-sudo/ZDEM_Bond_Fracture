@@ -14,7 +14,7 @@ def main():
         baseline, frames = load_directory(directory, 'ALL')
         step = 18000
         frame = parse_timestep(directory / dict(frames)[step], step)
-        rect = (1700, 7900, 6400, 10100)
+        rect = (2300, 4700, 5900, 6150)
         selected = set(frame.particle_ids[filter_particles_in_rect(frame.particle_xy, rect)].tolist())
         initial = bond_set(baseline.bond_pairs)
         missing = initial - bond_set(frame.bond_pairs)

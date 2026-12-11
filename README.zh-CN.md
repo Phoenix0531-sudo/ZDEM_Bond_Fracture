@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/brand/banner.png" width="100%" alt="ZDEM 粘结断裂分析：全局损伤、区域分析与颗粒回放"></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="docs/p40.md">P40 复现说明</a> · <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest">下载 Windows 版</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="docs/p40.md">示例与复现</a> · <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest">下载 Windows 版</a></p>
 
 <p align="center">
   <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/tag/v0.1.0"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.0-347C79?logo=github"></a>
@@ -15,22 +15,22 @@
 
 软件读取 ZDEM 导出的颗粒坐标和粘结端点，生成全局损伤曲线、局部断裂统计及 CSV 报告。可以沿加载序列查看粘结损伤，再进入同一时间步回放颗粒运动或框选局部区域。
 
-## P40 双轴加载案例
+## 分析工作流
 
-[![P40 全局损伤曲线、最高损伤率和逐步统计表，点击可看原图](docs/screenshots/desktop-p40.png)](docs/screenshots/desktop-p40.png)
+[![全局损伤曲线、最高损伤率和逐步统计表，点击可看原图](docs/screenshots/desktop-p40.png)](docs/screenshots/desktop-p40.png)
 
-**全局分析。** 第 18,000 步，4,461 条初始粘结中有 1,682 条在当前快照缺失，损伤率为 **37.70%**。明细表给出各步的存活、断裂及新增断裂数。
+**全局分析。** 用损伤率曲线定位断裂集中的时间段，再从明细表查看对应时间步的存活、断裂及新增断裂数。
 
 | 框选局部区域 | 颗粒运动回放 |
 | :--: | :--: |
-| <a href="docs/screenshots/p40-region.png"><img src="docs/screenshots/p40-region.png" width="370" alt="第 18,000 步试样上部框选区域，点击可看原图"></a> | <a href="docs/screenshots/p40-replay.gif"><img src="docs/screenshots/p40-replay.gif" width="370" alt="从第 10,800 步至第 18,000 步的十帧 P40 原色回放"></a> |
-| 同一步框选 **626 个颗粒**；两端均在选区内的 **1,483 条初始粘结**中有 **602 条缺失（40.59%）**。 | 保留 ZDEM 颗粒原色；可暂停或逐帧查看试样变形和粘结计数。 |
+| <a href="docs/screenshots/p40-region.png"><img src="docs/screenshots/p40-region.png" width="370" alt="试样下部黄绿颗粒层的框选区域，点击可看原图"></a> | <a href="docs/screenshots/p40-replay.gif"><img src="docs/screenshots/p40-replay.gif" width="370" alt="按原始颜色回放颗粒运动"></a> |
+| 在指定时间步框选感兴趣的颗粒，计算选区内的粘结损伤。图中蓝框位于试样下部的黄绿颗粒层。 | 保留 ZDEM 颗粒原色；可暂停或逐帧查看试样变形和粘结计数。 |
 
-在仓库根目录运行 `uv run python -m examples.p40_region`，可从内置快照重算两组损伤率。[案例复现说明](docs/p40.md)列出了选区坐标、计算口径和预期输出。
+在仓库根目录运行 `uv run python -m examples.p40_region`，可从内置快照复算图示选区和全试样的损伤率。[案例复现说明](docs/p40.md)列出了选区坐标、计算口径和预期输出。
 
 ## 开始分析
 
-**Windows**：从 [Releases](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest) 下载 `ZDEM-Bond-Fracture-Windows-x64.exe`，双击运行。点 **打开示例** 查看 P40，或点 **打开文件夹** 选择自己的 ZDEM 导出目录。
+**Windows**：从 [Releases](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest) 下载 `ZDEM-Bond-Fracture-Windows-x64.exe`，双击运行。点 **打开示例** 体验完整流程，或点 **打开文件夹** 选择自己的 ZDEM 导出目录。
 
 **命令行**：创建 Python 环境并运行批处理。
 
@@ -54,6 +54,6 @@ uv run python main.py --cli -d /path/to/zdem-exports -m 0
 
 ## 复现与引用
 
-运行 `uv sync --frozen --extra dev` 和 `uv run pytest -q`，可验证 P40 计数、颜色筛选、桌面回放、报告保存和 CLI 导出。构建 Windows 产物时，在环境中安装 PyInstaller，然后运行 `pwsh -File scripts/build-windows.ps1`。
+运行 `uv sync --frozen --extra dev` 和 `uv run pytest -q`，可验证内置示例的计数、颜色筛选、桌面回放、报告保存和 CLI 导出。构建 Windows 产物时，在环境中安装 PyInstaller，然后运行 `pwsh -File scripts/build-windows.ps1`。
 
 在论文方法部分引用时，请注明 **ZDEM Bond Fracture 0.1.0**、[对应发布版本](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/tag/v0.1.0)、ZDEM 导出来源、基准时间步，以及所用颜色筛选和选区坐标。源码采用 [MIT 许可](LICENSE)。
