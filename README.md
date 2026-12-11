@@ -1,47 +1,53 @@
-# ZDEM Bond Fracture
+<p align="center"><img src="docs/brand/bond-fracture.svg" width="92" height="92" alt="ZDEM Bond Fracture logo"></p>
+<h1 align="center">ZDEM Bond Fracture</h1>
+<p align="center">Measure bond damage across discrete-element simulation snapshots.</p>
+<p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="docs/p40.md">P40 case study</a> · <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest">Windows download</a></p>
 
-**Bond damage series analysis and visualization for ZDEM bonded packs.**
+[![Windows x64](https://img.shields.io/badge/Windows-x64-315677)](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-397764)](LICENSE)
 
-[English](README.md) | [中文](README.zh-CN.md)
+ZDEM Bond Fracture turns particle coordinates and bond endpoints from ZDEM exports into global damage curves, location-specific counts, and CSV reports. Follow bond loss through a loading sequence, then inspect the same timestep in the particle view or select a region for a local calculation.
 
-[Download Windows x64 · standalone EXE](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest/download/ZDEM-Bond-Fracture-Windows-x64.exe)
+## P40 biaxial loading
 
-[![CI](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml/badge.svg)](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![P40 desktop analysis showing the damage curve, maximum damage and timestep table](docs/screenshots/desktop-p40.png)
 
-Post-process **broken-bond / damage evolution** from ZDEM-style outputs. Split into analysis `core/` and interactive or batch `visualizer/`, with optional `docker/` packaging for soft-copyright style distribution.
+**Global analysis.** At timestep 18,000, 1,682 of 4,461 baseline bonds are absent (**37.70%**). The desktop view shows the damage series and the number of newly missing baseline bonds at each sampled step.
 
-## Preview
+| Regional analysis | Particle replay |
+| :--: | :--: |
+| <img src="docs/screenshots/p40-region.png" width="370" alt="P40 timestep 18000 with a rectangular region selected across the upper specimen layers"> | <img src="docs/screenshots/p40-playback.png" width="370" alt="P40 particle replay paused at timestep 18000 in ZDEM colors"> |
+| The rectangle contains **626 particles**. Of **1,483 baseline bonds** with both endpoints in the selection, **602 are absent (40.59%)**. | Replay uses ZDEM’s particle colors. Pause or step frame by frame to compare the deformation and bond counts. |
 
-![ZDEM Bond Fracture](docs/screenshots/desktop-p40.png)
+The bundled case includes the timestep 10,000 baseline and ten exported frames. Bounds, counting rules, and expected values are in the [worked case study](docs/p40.md).
 
-## Features
+## Run an analysis
 
-- **Mode 0 · Batch**: full-series solve over a data directory, emitting `results/damage_evolution.csv` (alive/broken bond counts, damage velocity with peak flags).
-- **Mode 1 · ROI interaction**: single-step bond-topology comparison for a chosen timestep (PyQtGraph selection window).
-- **Mode 2 · Playback**: animated replay of the full damage evolution.
-- Bare `python main.py` launches the Qt desktop app; `--cli` serves server-side batch runs.
+**Windows desktop.** Download `ZDEM-Bond-Fracture-Windows-x64.exe` from [Releases](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest) and double-click it. Choose **打开示例** (Open example) to load P40 or **打开文件夹** (Open folder) to select your own ZDEM export directory.
 
-## Data format
-
-Drop ZDEM bond exports into a directory: `all_<step>_ini.dat` is the baseline (largest step wins) and `all_<step>.dat` are process steps. Each file must contain `... ball data` (columns: index id x y radius color) and `... bond data` (columns: id1 id2) sections. With no color filter, all colors in the particle table are included. Separate wall tables are skipped.
-
-## Install / run
+**Command line.** Create the Python environment and run the batch report.
 
 ```bash
-pip install -r requirements.txt
-python main.py                       # Qt desktop app
-python main.py --cli -d <data_dir> -m 0    # batch -> damage_evolution.csv
-python main.py --cli -d <data_dir> -m 2    # playback view
-pytest tests/
+uv sync --frozen
+uv run python main.py --cli -d /path/to/zdem-exports -m 0
 ```
 
-On Windows, extract the distribution ZIP, double-click `ZDEM-Bond-Fracture.exe`, then choose 「打开示例」 to open the built-in example. Choose 「打开文件夹」 to analyze your own data. To build the ZIP locally, run `uv sync --frozen --extra dev --python 3.12`, `uv pip install pyinstaller`, and `pwsh -File scripts/build-windows.ps1`.
+The report is written to `results/damage_evolution.csv` within the data folder. Use mode `1` with `-s STEP` for regional analysis, mode `2` for replay, and `-g COLOR` to restrict the analysis to one particle color. Running `uv run python main.py` opens the desktop application.
 
-Tests cover bond-endpoint mapping, line packing, directory scanning, and an end-to-end batch pipeline (synthetic dataset -> CLI mode 0 -> CSV value assertions).
+## Data and interpretation
 
-Complements [ZDEM Damage Thresholds](https://github.com/Phoenix0531-sudo/ZDEM_Damage_Thresholds) (threshold/energy curves) and ParticleTracker (geometry picking).
+| Input | Filename and fields |
+| --- | --- |
+| Baseline | `all_<step>_ini.dat`. The largest baseline timestep is used. |
+| Process snapshots | `all_<step>.dat` for timesteps after the baseline. |
+| Particle table | `ball data` with `index id x y radius color`. |
+| Bond table | `bond data` with endpoint IDs `id1 id2`. |
 
-## License
+Bonds are undirected. Global damage is the fraction of baseline bonds absent from the current snapshot. Regional damage uses baseline bonds whose two endpoints are among the particles selected at the current timestep. See the [case study](docs/p40.md) for equations and interpretation.
 
-MIT. See [LICENSE](LICENSE).
+## Reproduce and cite
+
+Run `uv sync --frozen --extra dev` followed by `uv run pytest -q`. Tests cover the bundled P40 counts, color filtering, desktop replay, report persistence, and the CLI export. To build both Windows artifacts, install PyInstaller in the environment and run `pwsh -File scripts/build-windows.ps1`.
+
+For a methods section, cite **ZDEM Bond Fracture, version 0.1.0**, the [versioned release](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/tag/v0.1.0), your ZDEM export source, baseline timestep, and any color filter or region bounds used. Source code is licensed under [MIT](LICENSE).

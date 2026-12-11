@@ -1,60 +1,53 @@
-# ZDEM Bond Fracture
+<p align="center"><img src="docs/brand/bond-fracture.svg" width="92" height="92" alt="ZDEM 粘结断裂分析标志"></p>
+<h1 align="center">ZDEM 粘结断裂分析</h1>
+<p align="center">从离散元模拟快照计算粘结损伤，追踪其演化并定位局部断裂。</p>
+<p align="center"><a href="README.md">English</a> · <a href="docs/p40.md">P40 复现说明</a> · <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest">下载 Windows 版</a></p>
 
-**ZDEM 粘结断裂损伤序列分析与可视化。**
+[![Windows x64](https://img.shields.io/badge/Windows-x64-315677)](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-397764)](LICENSE)
 
-[English](README.md) | [中文](README.zh-CN.md)
+软件读取 ZDEM 导出的颗粒坐标和粘结端点，生成全局损伤曲线、局部断裂统计及 CSV 报告。可以沿加载序列查看粘结损伤，再进入同一时间步回放颗粒运动或框选局部区域。
 
-[下载 Windows x64 单文件版](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest/download/ZDEM-Bond-Fracture-Windows-x64.exe)
+## P40 双轴加载案例
 
-[![CI](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml/badge.svg)](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![P40 全局损伤曲线、最高损伤率和逐步统计表](docs/screenshots/desktop-p40.png)
 
-`core/` 分析 + `visualizer/` 可视化，可选 `docker/` 打包。与 Damage Thresholds、ParticleTracker 互补。
+**全局分析。** 第 18,000 步，4,461 条初始粘结中有 1,682 条在当前快照缺失，损伤率为 **37.70%**。明细表给出各步的存活、断裂及新增断裂数。
 
-![ZDEM Bond Fracture](docs/screenshots/desktop-p40.png)
+| 框选局部区域 | 颗粒运动回放 |
+| :--: | :--: |
+| <img src="docs/screenshots/p40-region.png" width="370" alt="第 18000 步，紫色矩形圈定试样上部的颗粒"> | <img src="docs/screenshots/p40-playback.png" width="370" alt="以 ZDEM 原色显示第 18000 步的颗粒形态"> |
+| 同一步框选 **626 个颗粒**；两端均在选区内的 **1,483 条初始粘结**中有 **602 条缺失（40.59%）**。 | 保留 ZDEM 颗粒原色；可暂停或逐帧查看试样变形和粘结计数。 |
 
-## 第一次使用
+内置数据包含第 10,000 步的基准帧和 10 个后续导出帧。[案例复现说明](docs/p40.md)记录了选区坐标、统计口径和核对值。
 
-Windows 用户解压分发包后，双击 `ZDEM-Bond-Fracture.exe`，再点「打开示例」。有自己的数据时，点「打开文件夹」。软件会显示损伤曲线和明细，可以框选区域、导出 CSV 或点「回放」自动播放。颜色编号筛选在主窗口右上角，默认分析全部样本颗粒。
+## 开始分析
 
-### 内置算例：双轴加载 P40
+**Windows**：从 [Releases](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest) 下载 `ZDEM-Bond-Fracture-Windows-x64.exe`，双击运行。点 **打开示例** 查看 P40，或点 **打开文件夹** 选择自己的 ZDEM 导出目录。
 
-来自 `2.0ms/bond-control-candidate/P40/data` 的 ZDEM 导出。以 10000 步为基准，保留 10800 至 18000 步的全部 10 个过程帧。按软件默认规则统计，最后一步有 1,682 条初始粘结断裂，损伤率为 37.70%。内置压缩包只存储颗粒几何、颜色和粘结端点，保留原始数值。点击「打开示例」时才解压到临时目录。
-
-## 功能
-
-- **模式 0 · 批处理**：扫描数据目录全量演化解算，输出 `results/damage_evolution.csv`（粘结存活/断裂数、损伤速度及峰值标记）。
-- **模式 1 · ROI 交互分析**：指定分析步，单步粘结拓扑对比（PyQtGraph 选窗）。
-- **模式 2 · 物理回放**：全序列损伤演化动画回放。
-- 默认无参数启动 Qt 桌面主界面；`--cli` 走命令行，适合服务器批处理。
-
-## 数据格式
-
-目录内放置 ZDEM 导出的粘结文件：`all_<步长>_ini.dat` 为基准（取步长最大者），`all_<步长>.dat` 为过程步；文件内需含 `... ball data`（列：index id x y radius color）与 `... bond data`（列：id1 id2）区块。留空会处理 `ball data` 中的全部颜色。独立的墙体区块不参与计算。损伤率是当前时间步缺失的初始粘结占比。若初始粘结在后续文件中重新出现，损伤率可以下降。
-
-## 使用
+**命令行**：创建 Python 环境并运行批处理。
 
 ```bash
-pip install -r requirements.txt
-python main.py                 # Qt 桌面界面
-python main.py --cli -d <数据目录> -m 0    # 批处理 → damage_evolution.csv
-python main.py --cli -d <数据目录> -m 2    # 回放视图
-pytest tests/
+uv sync --frozen
+uv run python main.py --cli -d /path/to/zdem-exports -m 0
 ```
 
-测试覆盖粘结端点映射、线段打包、目录扫描与端到端批处理管线（合成数据集 → CLI 模式 0 → CSV 数值断言）。
+报告保存在数据目录的 `results/damage_evolution.csv`。`-m 1 -s STEP` 打开指定时间步的区域分析，`-m 2` 回放，`-g COLOR` 只分析指定颜色。直接运行 `uv run python main.py` 打开桌面界面。
 
-## 构建 Windows 分发包
+## 数据与统计口径
 
-在 Windows 上运行 `uv sync --frozen --extra dev --python 3.12`、`uv pip install pyinstaller`，然后执行 `pwsh -File scripts/build-windows.ps1`。`dist/` 会生成可直接运行的单文件 EXE，以及解压后运行的 ZIP。
+| 输入 | 文件或字段 |
+| --- | --- |
+| 基准帧 | `all_<步长>_ini.dat`，取时间步最大的文件。 |
+| 过程帧 | `all_<步长>.dat`，使用晚于基准的时间步。 |
+| 颗粒区块 | `ball data`，读取 `index id x y radius color`。 |
+| 粘结区块 | `bond data`，读取端点 `id1 id2`。 |
 
-## 计算口径与技术取舍
+粘结按无向端点对比较。全局损伤率为当前快照缺失的初始粘结占比；区域分析只计算两端都属于当前选中颗粒的初始粘结。公式和解读见[案例复现说明](docs/p40.md)。
 
-- 全局报告逐帧读取文件，只保留统计结果。曲线、表格和回放共用这份结果。播放时按需读取颗粒坐标，最多缓存 4 帧。大帧首次读取时仍可能拖慢播放。
-- 选区按当前时间步的颗粒位置框选，只有两个端点都在选区内的初始粘结才计入分母。建好邻接索引后，每次拖动只查询选中的颗粒。缺少端点的初始粘结仍计入全局损伤。
-- 全局「新增断裂」比较前后两帧消失的初始粘结；「损伤速度」是正向净损伤变化除以时间步差。第一帧速度记为零，没有正增长时不标记峰值。只有快照时，无法恢复两帧之间发生后又消失的变化。
-- 批处理的主要成本是文本解析。若真实长序列的性能仍不足，优先用实际导出文件测试读取和渲染，再评估二进制中间格式或后台预读。当前桌面程序和命令行可共用同一套统计，无需引入服务或数据库。
+## 复现与引用
 
-## 许可证
+运行 `uv sync --frozen --extra dev` 和 `uv run pytest -q`，可验证 P40 计数、颜色筛选、桌面回放、报告保存和 CLI 导出。构建 Windows 产物时，在环境中安装 PyInstaller，然后运行 `pwsh -File scripts/build-windows.ps1`。
 
-MIT。详见 [LICENSE](LICENSE)。
+在论文方法部分引用时，请注明 **ZDEM Bond Fracture 0.1.0**、[对应发布版本](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/tag/v0.1.0)、ZDEM 导出来源、基准时间步，以及所用颜色筛选和选区坐标。源码采用 [MIT 许可](LICENSE)。
