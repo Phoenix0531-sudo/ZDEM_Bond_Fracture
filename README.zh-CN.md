@@ -3,7 +3,7 @@
 <p align="center"><a href="README.md">English</a> · <a href="docs/p40.md">示例与复现</a> · <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest">下载 Windows 版</a></p>
 
 <p align="center">
-  <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/tag/v0.1.0"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.0-347C79?logo=github"></a>
+  <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/tag/v0.2.0"><img alt="Release" src="https://img.shields.io/badge/release-v0.2.0-347C79?logo=github"></a>
   <a href="https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-47677E"></a>
   <a href="pyproject.toml"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white"></a>
   <a href="visualizer"><img alt="Qt desktop" src="https://img.shields.io/badge/Qt-desktop-477B66?logo=qt&logoColor=white"></a>
@@ -28,6 +28,8 @@
 
 在仓库根目录运行 `uv run python -m examples.p40_region`，可从内置快照复算图示选区和全试样的损伤率。[案例复现说明](docs/p40.md)列出了选区坐标、计算口径和预期输出。
 
+回放时拖框会暂停。**跟踪颗粒**保留选中时的颗粒编号和初始粘结分母，即使后续有颗粒消失；**固定空间**则每帧重选同一矩形内的颗粒。墙体按当前帧的导出坐标显示。桌面分析会将所选范围的快照保存在内存中，较长的序列需要更多内存。
+
 ## 开始分析
 
 **Windows**：从 [Releases](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/latest) 下载 `ZDEM-Bond-Fracture-Windows-x64.exe`，双击运行。点 **打开示例** 体验完整流程，或点 **打开文件夹** 选择自己的 ZDEM 导出目录。
@@ -45,8 +47,8 @@ uv run python main.py --cli -d /path/to/zdem-exports -m 0
 
 | 输入 | 文件或字段 |
 | --- | --- |
-| 基准帧 | `all_<步长>_ini.dat`，取时间步最大的文件。 |
-| 过程帧 | `all_<步长>.dat`，使用晚于基准的时间步。 |
+| 基准帧 | `all_<步长>_ini.dat`，默认选首个没有同名 `_ini` 的过程步之前最近的初始化帧，跳过无粘结基准。可用「时间范围」或 `--baseline-step 步数` 修改。 |
+| 过程帧 | `all_<步长>.dat`，使用晚于基准的时间步。用「时间范围」或 `--start-step`、`--end-step` 指定首尾步，含两端。首行增量仍与上一帧比较。 |
 | 颗粒区块 | `ball data`，读取 `index id x y radius color`。 |
 | 粘结区块 | `bond data`，读取端点 `id1 id2`。 |
 
@@ -58,4 +60,4 @@ uv run python main.py --cli -d /path/to/zdem-exports -m 0
 
 运行 `uv sync --frozen --extra dev` 和 `uv run pytest -q`，可验证内置示例的计数、颜色筛选、桌面回放、报告保存和 CLI 导出。构建 Windows 产物时，在环境中安装 PyInstaller，然后运行 `pwsh -File scripts/build-windows.ps1`。
 
-在论文方法部分引用时，请注明 **ZDEM Bond Fracture 0.1.0**、[对应发布版本](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/tag/v0.1.0)、ZDEM 导出来源、基准时间步，以及所用颜色筛选和选区坐标。源码采用 [MIT 许可](LICENSE)。
+在论文方法部分引用时，请注明 **ZDEM Bond Fracture 0.2.0**、[对应发布版本](https://github.com/Phoenix0531-sudo/ZDEM_Bond_Fracture/releases/tag/v0.2.0)、ZDEM 导出来源、基准时间步，以及所用颜色筛选和选区坐标。源码采用 [MIT 许可](LICENSE)。

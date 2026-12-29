@@ -32,9 +32,18 @@ def test_example_replay_and_report_survive_shutdown(tmp_path, monkeypatch):
     player.step(1)
     assert player.slider.value() == 1 and not player.timer.isActive()
 
+    player.draw((2300, 4700), (3600, 1450), True, True)
+    assert not player.timer.isActive()
+    tracked = player.ids.copy()
+    player.slider.setValue(9)
+    assert (player.ids == tracked).all()
+    player.mode.setCurrentIndex(1)
+    assert '201 / 724' in player.local.text() and '27.76%' in player.local.text()
+    player.clear_region()
+    assert player.region is None
+
     monkeypatch.setattr(QtCore.QStandardPaths, 'writableLocation', lambda _: str(tmp_path))
     window.roi()
-    finish_job()
     roi = window.findChild(SelectionWindow)
     x, y = roi.current.particle_xy[0]
     roi.draw((x - 0.01, y - 0.01), (0.02, 0.02), True, True)

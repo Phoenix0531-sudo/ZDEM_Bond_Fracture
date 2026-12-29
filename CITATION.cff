@@ -4,6 +4,6 @@ title: "ZDEM Bond Fracture"
 type: software
 authors:
   - name: "ZDEM Bond Fracture contributors"
-version: 0.1.0
-date-released: 2026-12-09
+version: 0.2.0
+date-released: 2026-12-29
 license: MIT

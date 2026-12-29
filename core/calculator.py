@@ -5,11 +5,11 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import numpy as np
-from core.parser import iter_bond_sets
+from core.parser import iter_bond_sets, time_slice
 
 
-def export_series(directory, group, baseline, frames):
-    rows = analyze_directory(directory, group, baseline, frames)
+def export_series(directory, group, baseline, frames, start=None, end=None):
+    rows = analyze_directory(directory, group, baseline, frames, start, end)
     output = Path(directory) / 'results' / 'damage_evolution.csv'
     save_damage_csv(rows, output)
     return rows, output
@@ -56,6 +56,18 @@ class BondIndex:
         return sum(len(neighbors & ids) for pid in ids if (neighbors := self.neighbors.get(pid)))
 
 
+def region_counts(baseline, frame, ids):
+    pairs = baseline.bond_pairs
+    inside = np.isin(pairs, ids).all(axis=1)
+    if frame.alive is None:
+        current = bond_set(frame.bond_pairs)
+        surviving = sum(tuple(pair) in current for pair in pairs[inside].tolist())
+    else:
+        surviving = np.count_nonzero(frame.alive & inside)
+    initial = np.count_nonzero(inside)
+    return initial, initial - surviving
+
+
 def count_internal_bonds(bonds, id_set):
     return BondIndex(bonds).count(id_set)
 
@@ -73,8 +85,17 @@ class DamageRow:
     is_peak_velocity: bool = False
 
 
-def analyze_directory(directory, group, baseline, frames):
-    return _damage(bond_set(baseline.bond_pairs), iter_bond_sets(directory, frames, group))
+def analyze_directory(directory, group, baseline, frames, start=None, end=None, snapshots=None):
+    span = time_slice(frames, start, end)
+    capture = None
+    if snapshots is not None:
+        pairs = list(map(tuple, baseline.bond_pairs.tolist()))
+
+        def capture(frame, bonds):
+            if frame.timestep >= frames[span.start][0]:
+                frame.alive = np.fromiter((pair in bonds for pair in pairs), bool, len(pairs))
+                snapshots.append(frame)
+    return _damage(bond_set(baseline.bond_pairs), iter_bond_sets(directory, frames[:span.stop], group, capture), span)
 
 
 def compute_damage_series(baseline, timesteps):
@@ -82,7 +103,7 @@ def compute_damage_series(baseline, timesteps):
                    ((frame.timestep, bond_set(frame.bond_pairs)) for frame in timesteps))
 
 
-def _damage(initial, frames):
+def _damage(initial, frames, span=slice(None)):
     if not initial:
         return []
     rows, previous, step = [], initial, None
@@ -98,6 +119,7 @@ def _damage(initial, frames):
         rows.append(DamageRow(timestep, n_base, len(alive), broken, newly,
                               broken / n_base, delta, velocity))
         previous, step = alive, timestep
+    rows = rows[span]
     if rows:
         peak = max(range(len(rows)), key=lambda i: rows[i].damage_velocity)
         if rows[peak].damage_velocity > 0:

@@ -15,6 +15,8 @@ class ParsedTimestep:
     particle_radii: np.ndarray
     particle_ids: np.ndarray
     particle_colors: list[str] = field(default_factory=list)
+    walls: tuple = ()
+    alive: np.ndarray | None = None
 
 
 @dataclass
@@ -25,19 +27,54 @@ class BaselineData:
     particle_colors: list[str]
     bond_pairs: np.ndarray
     id_to_index: dict[int, int]
+    timestep: int | None = None
+    walls: tuple = ()
 
 
-def scan_directory(data_dir):
+def discover_snapshots(data_dir):
     baselines, frames = [], []
     for path in Path(data_dir).iterdir():
         match = re.fullmatch(r'all_(\d+)(_ini)?\.dat', path.name)
         if match and path.is_file():
             group = baselines if match[2] else frames
             group.append((int(match[1]), path.name))
+    return sorted(baselines), sorted(frames)
+
+
+def reference_steps(data_dir):
+    baselines, frames = discover_snapshots(data_dir)
+    return [s for s, _ in baselines if frames and s < frames[-1][0]]
+
+
+def automatic_reference(baselines, frames):
+    # A process snapshot sharing an initialization step can describe preparation.
+    # Use the last initialization before the first process-only snapshot.
+    steps = {s for s, _ in baselines}
+    first = next((s for s, _ in frames if s not in steps and s > baselines[0][0]), None)
+    if first is None:
+        return baselines[0][0]
+    return max(s for s in steps if s < first)
+
+
+def time_slice(frames, start=None, end=None):
+    if start is not None and end is not None and start > end:
+        raise ValueError('起始步不能大于结束步。')
+    indices = [i for i, (s, _) in enumerate(frames) if (start is None or start <= s) and (end is None or s <= end)]
+    if not indices:
+        raise ValueError('所选范围内没有过程帧，请调整起始步或结束步。')
+    return slice(indices[0], indices[-1] + 1)
+
+
+def scan_directory(data_dir, baseline_step=None):
+    baselines, frames = discover_snapshots(data_dir)
     if not baselines:
         return '', []
-    start, name = max(baselines)
-    frames = sorted(frame for frame in frames if frame[0] > start)
+    start = automatic_reference(baselines, frames) if baseline_step is None else baseline_step
+    matches = [name for s, name in baselines if s == start]
+    if not matches:
+        raise ValueError(f'找不到第 {start} 步的基准文件。')
+    name = matches[0]
+    frames = [frame for frame in frames if frame[0] > start]
     if len({step for step, _ in frames}) != len(frames) or sum(s == start for s, _ in baselines) > 1:
         raise ValueError('同一时间步有多份文件，请只保留一份。')
     return name, frames
@@ -45,6 +82,7 @@ def scan_directory(data_dir):
 
 def _read(file_path, target_group):
     particles, bonds, sections = {}, [], set()
+    walls = []
     section = None
     group = target_group.strip() or 'ALL'
     all_groups = group.upper() == 'ALL'
@@ -54,9 +92,23 @@ def _read(file_path, target_group):
             if '...' in line:
                 header = line.lower()
                 section = next((key for key in ('ball data', 'bond data') if key in header and 'wall' not in header), None)
+                if header.strip().strip('. ').strip() == 'wall data':
+                    section = 'walls'
                 sections.add(section)
                 continue
             if not section:
+                continue
+            if section == 'walls':
+                fields = line.split()
+                if fields[:2] == ['index', 'id'] and fields[2:6] != ['P1[0]', 'P1[1]', 'P2[0]', 'P2[1]']:
+                    section = None
+                elif len(fields) >= 6 and fields[0].isdigit():
+                    try:
+                        segment = tuple(map(float, fields[2:6]))
+                        if all(map(isfinite, segment)):
+                            walls.append(segment)
+                    except ValueError as exc:
+                        raise ValueError(f'{Path(file_path).name} 第 {line_no} 行墙体坐标有误。') from exc
                 continue
             fields = line.split(None, 6 if section == 'ball data' else 2)
             if section == 'ball data' and fields[:2] == ['index', 'id'] and fields[2:4] != ['x', 'y']:
@@ -82,7 +134,7 @@ def _read(file_path, target_group):
                 raise ValueError(f'{Path(file_path).name} 第 {line_no} 行数据有误，请检查颗粒或粘结记录。') from exc
     if not {'ball data', 'bond data'} <= sections:
         raise ValueError(f'{Path(file_path).name} 缺少颗粒或粘结区块，请重新导出。')
-    return particles, {(a, b) for a, b in bonds if a in particles and b in particles}
+    return particles, {(a, b) for a, b in bonds if a in particles and b in particles}, tuple(walls)
 
 
 def _arrays(particles, pairs):
@@ -92,29 +144,42 @@ def _arrays(particles, pairs):
 
 
 def parse_baseline(file_path, target_group='ALL'):
-    particles, pairs = _read(file_path, target_group)
+    particles, pairs, walls = _read(file_path, target_group)
     ids, xy, radii, bonds = _arrays(particles, pairs)
     return BaselineData(ids, xy, radii, [row[3] for row in particles.values()], bonds,
-                        {pid: i for i, pid in enumerate(particles)})
+                        {pid: i for i, pid in enumerate(particles)}, walls=walls)
 
 
 def parse_timestep(file_path, timestep, target_group='ALL'):
-    particles, pairs = _read(file_path, target_group)
+    particles, pairs, walls = _read(file_path, target_group)
     ids, xy, radii, bonds = _arrays(particles, pairs)
-    return ParsedTimestep(timestep, bonds, xy, radii, ids, [row[3] for row in particles.values()])
+    return ParsedTimestep(timestep, bonds, xy, radii, ids, [row[3] for row in particles.values()], walls)
 
 
-def iter_bond_sets(data_dir, file_list, target_group):
+def iter_bond_sets(data_dir, file_list, target_group, capture=None):
     for step, name in file_list:
-        _, bonds = _read(Path(data_dir) / name, target_group)
+        particles, bonds, walls = _read(Path(data_dir) / name, target_group)
+        if capture is not None:
+            ids, xy, radii, empty = _arrays(particles, ())
+            colors = np.asarray([row[3] for row in particles.values()])
+            capture(ParsedTimestep(step, empty, xy, radii, ids, colors, walls), bonds)
         yield step, bonds
 
 
-def load_directory(directory, group):
-    name, frames = scan_directory(directory)
+def load_directory(directory, group, baseline_step=None):
+    name, frames = scan_directory(directory, baseline_step)
     if not name or not frames:
         raise ValueError('请选择同时包含初始状态 all_*_ini.dat 和后续时间步 all_*.dat 的文件夹。')
     baseline = parse_baseline(Path(directory) / name, group)
+    baseline.timestep = int(name.split('_')[1])
+    if baseline_step is None and not len(baseline.bond_pairs):
+        for candidate in reference_steps(directory):
+            if candidate > baseline.timestep:
+                name, frames = scan_directory(directory, candidate)
+                baseline = parse_baseline(Path(directory) / name, group)
+                baseline.timestep = candidate
+                if len(baseline.bond_pairs):
+                    break
     if not len(baseline.bond_pairs):
         raise ValueError('初始状态没有可分析的粘结，请检查文件或改选全部颗粒。')
     return baseline, frames

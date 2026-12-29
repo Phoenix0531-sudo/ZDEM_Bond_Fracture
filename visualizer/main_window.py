@@ -6,7 +6,7 @@ import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets as Qt
 
 from core.calculator import analyze_directory, save_damage_csv
-from core.parser import load_directory, parse_timestep
+from core.parser import load_directory, reference_steps
 from visualizer.example import TITLE, write_example
 from visualizer.playback_view import PlaybackWindow
 from visualizer.selection_view import SelectionWindow
@@ -58,6 +58,7 @@ class MainWindow(Qt.QMainWindow):
         actions.setContentsMargins(0, 0, 0, 0)
         actions.addWidget(self.button('导出 CSV…', self.export))
         actions.addWidget(self.button('打开结果文件夹', self.open_results))
+        actions.addWidget(self.button('时间范围…', self.choose_range))
         actions.addStretch()
         self.steps = Qt.QComboBox()
         actions.addWidget(Qt.QLabel('时间步'))
@@ -152,22 +153,54 @@ class MainWindow(Qt.QMainWindow):
         folder, group, _, _, _, example = self.dataset
         value, ok = Qt.QInputDialog.getText(self, '按颗粒颜色筛选', '颜色编号（留空显示全部）', text='' if group == 'ALL' else group)
         if ok:
-            self.load(folder, value.strip() or 'ALL', example)
+            self.load(folder, value.strip() or 'ALL', example, self.baseline_step,
+                      self.dataset[3][0].timestep, self.dataset[3][-1].timestep)
 
-    def load(self, folder, group='ALL', example=False):
+    def load(self, folder, group='ALL', example=False, baseline_step=None, start=None, end=None):
         def analyze():
-            baseline, frames = load_directory(folder, group)
-            rows = analyze_directory(folder, group, baseline, frames)
-            return folder, group, baseline, frames, rows, example
+            baseline, frames = load_directory(folder, group, baseline_step)
+            snapshots = []
+            rows = analyze_directory(folder, group, baseline, frames, start, end, snapshots)
+            return folder, group, baseline, snapshots, rows, example
         self.start('正在读取数据并计算损伤…', analyze, self.show_results)
 
+    def choose_range(self):
+        folder, group, baseline, frames, _, example = self.dataset
+        dialog = Qt.QDialog(self)
+        dialog.setWindowTitle('时间范围')
+        layout = Qt.QFormLayout(dialog)
+        reference = Qt.QComboBox()
+        reference.addItems([str(step) for step in reference_steps(folder)])
+        reference.setCurrentText(str(baseline.timestep))
+        layout.addRow('基准步', reference)
+        start = Qt.QLineEdit(str(frames[0].timestep))
+        end = Qt.QLineEdit(str(frames[-1].timestep))
+        reference.currentTextChanged.connect(start.clear)
+        reference.currentTextChanged.connect(end.clear)
+        layout.addRow('起始步', start)
+        layout.addRow('结束步', end)
+        layout.addRow(Qt.QLabel('留空使用全部后续时间步。'))
+        buttons = Qt.QDialogButtonBox(Qt.QDialogButtonBox.Ok | Qt.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addRow(buttons)
+        if dialog.exec_():
+            try:
+                self.load(folder, group, example, int(reference.currentText()),
+                          int(start.text()) if start.text().strip() else None,
+                          int(end.text()) if end.text().strip() else None)
+            except ValueError:
+                self.status.setText('时间步请输入整数或留空。')
+
     def show_results(self, dataset):
+        self.baseline_step = dataset[2].timestep
         self.dataset = dataset
         self.results_folder = None
         folder, group, _, _, rows, example = dataset
         source = TITLE if example else str(folder)
         selection = '全部颜色' if group == 'ALL' else f'颜色 {group}'
         self.summary = f'{source} · {selection}'
+        self.summary += f' · 基准 {self.baseline_step} 步 · 过程 {rows[0].timestep}–{rows[-1].timestep} 步'
         self.status.setText(self.summary)
         for label, value in zip(self.stats, (f'{rows[-1].damage_rate:.1%}', f'{rows[-1].n_broken} / {rows[0].n_base}', str(len(rows)))):
             label.setText(value)
@@ -202,15 +235,14 @@ class MainWindow(Qt.QMainWindow):
         if example:
             documents = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.DocumentsLocation)
             report_dir = Path(documents) if documents else Path.home()
-        step, name = frames[self.steps.currentIndex()]
-        self.start(f'正在打开时间步 {step}…', lambda: parse_timestep(directory / name, step, group),
-                   lambda frame: self.open_child(SelectionWindow(baseline, frame, step, report_dir)))
+        frame = frames[self.steps.currentIndex()]
+        self.open_child(SelectionWindow(baseline, frame, frame.timestep, report_dir))
 
     def playback(self):
-        directory, group, _, frames, rows, _ = self.dataset
+        _, _, baseline, frames, rows, _ = self.dataset
         for window in self.findChildren(PlaybackWindow):
             window.close()
-        self.open_child(PlaybackWindow(frames, directory, group, rows))
+        self.open_child(PlaybackWindow(baseline, frames, rows))
 
     def open_child(self, window):
         self.status.setText(self.summary)

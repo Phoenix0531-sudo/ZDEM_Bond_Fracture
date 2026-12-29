@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from core.calculator import BondIndex, analyze_directory, bond_set, export_series
-from core.parser import load_directory, parse_timestep, scan_directory
+from core.parser import load_directory, parse_timestep, scan_directory, time_slice
 
 
 BALLS = '... wall data\n3 40 70 80 1 5\n... ball data\n0 10 40 50 1 0\n1 20 50 60 1 0\n2 30 60 70 1 6\n... bond data\n'
@@ -41,6 +41,35 @@ def test_displacement_preserves_existing_bond(tmp_path, x, y):
     assert (row.n_alive, row.n_broken, row.damage_rate) == (1, 0, 0)
     frame = parse_timestep(tmp_path / frames[0][1], 1)
     assert frame.particle_xy[0].tolist() == [x, y]
+
+
+def test_multistage_export_uses_explicit_reference(tmp_path):
+    write_frames(tmp_path, '10 20\n', '10 20\n', '', '')
+    (tmp_path / 'all_20_ini.dat').write_text(BALLS + '10 20\n')
+    base, frames = load_directory(tmp_path, 'ALL')
+    assert base.timestep == 0
+    assert [row.n_broken for row in analyze_directory(tmp_path, 'ALL', base, frames)] == [0, 1, 1]
+    selected = analyze_directory(tmp_path, 'ALL', base, frames, 20, 20)
+    assert len(selected) == 1 and selected[0].newly_broken == 1 and selected[0].is_peak_velocity
+    assert time_slice(frames, 11, 29) == slice(1, 2)
+    with pytest.raises(ValueError, match='起始步'):
+        time_slice(frames, 30, 10)
+    with pytest.raises(ValueError, match='没有过程帧'):
+        time_slice(frames, 31, 40)
+    assert scan_directory(tmp_path, 20)[1] == [(30, 'all_30.dat')]
+    with pytest.raises(ValueError, match='找不到'):
+        scan_directory(tmp_path, 10)
+
+
+def test_preparation_and_later_checkpoints(tmp_path):
+    write_frames(tmp_path, '', '10 20\n', '10 20\n', '')
+    for step in (10, 30):
+        (tmp_path / f'all_{step}_ini.dat').write_text(BALLS + '10 20\n')
+    (tmp_path / 'all_40.dat').write_text(BALLS)
+    base, frames = load_directory(tmp_path, 'ALL')
+    assert base.timestep == 10
+    assert [s for s, _ in frames] == [20, 30, 40]
+    assert scan_directory(tmp_path, 30)[1] == [(40, 'all_40.dat')]
 
 
 def test_missing_or_ambiguous_frames_fail_before_export(tmp_path):

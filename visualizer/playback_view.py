@@ -1,36 +1,43 @@
-"""Replay particle positions with the same damage figures as the batch report."""
-from functools import lru_cache
-
+"""Replay the analyzed snapshots with a material or spatial selection."""
+import numpy as np
+import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets as Qt
 
-from core.parser import parse_timestep
-from visualizer.selection_view import dots, draw_particles, specimen_plot
-from visualizer.theme import card
+from core.calculator import filter_particles_in_rect, region_counts
+from visualizer.specimen import Particles, SelectionBox, fit, specimen_plot
+from visualizer.theme import ACTIVE, card
 
 
 class PlaybackWindow(Qt.QMainWindow):
-    def __init__(self, frames, directory, group, rows):
+    def __init__(self, baseline, frames, rows):
         super().__init__()
         self.setWindowTitle('颗粒运动回放')
-        self.resize(680, 740)
-
-        @lru_cache(maxsize=4)
-        def load(index):
-            step, name = frames[index]
-            return parse_timestep(directory / name, step, group)
-
-        self.frame = load
-        self.rows = rows
+        self.baseline, self.frames, self.rows = baseline, frames, rows
+        self.region = self.ids = self.rect = None
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self.advance)
         central, layout = card()
         self.setCentralWidget(central)
         self.status = Qt.QLabel()
-        self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        plot = specimen_plot()
-        self.particles = dots(plot, '#64748b')
-        layout.addWidget(plot, 1)
+        self.box = SelectionBox()
+        self.box.draw.connect(self.draw)
+        self.plot = specimen_plot(self.box)
+        self.particles = Particles(self.plot)
+        layout.addWidget(self.plot, 1)
+        self.local = Qt.QLabel('拖动鼠标框选区域，播放时可跟踪颗粒或固定空间。')
+        layout.addWidget(self.local)
+        selection = Qt.QHBoxLayout()
+        self.mode = Qt.QComboBox()
+        self.mode.addItems(['跟踪颗粒', '固定空间'])
+        self.mode.setToolTip('跟踪颗粒保留框选时的颗粒编号；固定空间每帧重新选择框内颗粒。')
+        self.mode.currentIndexChanged.connect(self.update_region)
+        selection.addWidget(self.mode)
+        clear = Qt.QPushButton('清除选区')
+        clear.clicked.connect(self.clear_region)
+        selection.addWidget(clear)
+        selection.addStretch()
+        layout.addLayout(selection)
         self.slider = Qt.QSlider(QtCore.Qt.Orientation.Horizontal)
         self.slider.setRange(0, len(frames) - 1)
         self.slider.valueChanged.connect(self.show_frame)
@@ -58,21 +65,60 @@ class PlaybackWindow(Qt.QMainWindow):
         controls.addWidget(Qt.QLabel('每帧间隔'))
         controls.addWidget(speed)
         layout.addLayout(controls)
-        self.play.setChecked(len(frames) > 1)
+        self.resize(1080, 650)
+        fit(self.plot, frames)
         self.show_frame(0)
-        plot.autoRange()
+        self.play.setChecked(len(frames) > 1)
 
     def show_frame(self, index):
-        try:
-            frame = self.frame(index)
-        except (OSError, ValueError, OverflowError):
-            self.play.setChecked(False)
-            self.particles.clear()
-            self.status.setText(f'无法读取第 {index + 1} 帧')
-            return
+        self.current = self.frames[index]
         row = self.rows[index]
-        self.status.setText(f'时间步 {frame.timestep} · 存活粘结 {row.n_alive} 条 · 损伤率 {row.damage_rate:.2%}')
-        draw_particles(self.particles, frame)
+        self.status.setText(f'时间步 {row.timestep} · 存活粘结 {row.n_alive} 条 · 全局损伤率 {row.damage_rate:.2%}')
+        self.particles.set_frame(self.current)
+        self.update_region()
+
+    def draw(self, pos, size, start, finish):
+        self.play.setChecked(False)
+        if start or self.region is None:
+            self.clear_region()
+            self.region = pg.RectROI(pos, size, pen=pg.mkPen(ACTIVE, width=2), movable=False, resizable=False)
+            self.plot.addItem(self.region, ignoreBounds=True)
+        self.region.setPos(pos, update=False)
+        self.region.setSize(size, update=False)
+        self.region.stateChanged(finish=finish)
+        self.rect = (*pos, pos[0] + size[0], pos[1] + size[1])
+        mask = filter_particles_in_rect(self.current.particle_xy, self.rect)
+        self.anchor = self.current
+        self.ids = self.current.particle_ids[mask]
+        self.update_region()
+
+    def update_region(self):
+        if self.region is None:
+            return
+        frame = self.current
+        if self.mode.currentIndex() == 0:
+            ids = self.ids
+            mask = np.isin(frame.particle_ids, ids)
+            self.region.setVisible(frame is self.anchor)
+            label = f'跟踪 {len(ids)} 个颗粒'
+            if mask.sum() != len(ids):
+                label += f'（本帧可见 {mask.sum()} 个）'
+        else:
+            mask = filter_particles_in_rect(frame.particle_xy, self.rect)
+            ids = frame.particle_ids[mask]
+            self.region.setVisible(True)
+            label = f'框内 {len(ids)} 个颗粒'
+        self.particles.highlight(frame.particle_xy[mask])
+        initial, broken = region_counts(self.baseline, frame, ids)
+        result = f'断裂 {broken} / {initial} 条 · 局部损伤率 {broken / initial:.2%}' if initial else '无初始粘结'
+        self.local.setText(f'{label} · {result}')
+
+    def clear_region(self):
+        if self.region is not None:
+            self.plot.removeItem(self.region)
+        self.region = self.ids = self.rect = None
+        self.particles.highlight(np.empty((0, 2)))
+        self.local.setText('拖动鼠标框选区域，播放时可跟踪颗粒或固定空间。')
 
     def set_playing(self, playing):
         if playing:
